@@ -1,0 +1,3 @@
+# VAD / ONNX runtime assets land here at build time.
+# They are copied from node_modules/@ricky0123/vad-web/dist
+# by the serveVadDist Vite plugin in vite.config.ts

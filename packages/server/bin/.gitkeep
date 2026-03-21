@@ -1,0 +1,7 @@
+# Whisper binaries go here after running: scripts/setup-whisper.ps1
+# Required files:
+#   whisper-cli.exe
+#   whisper.dll
+#   ggml.dll
+#   ggml-base.dll (optional)
+#   ggml-cpu.dll  (optional)

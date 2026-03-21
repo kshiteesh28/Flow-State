@@ -1,0 +1,3 @@
+# Whisper model goes here after running: scripts/setup-whisper.ps1
+# Required file:
+#   ggml-base.en.bin (~142 MB)

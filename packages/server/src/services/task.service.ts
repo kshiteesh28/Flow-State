@@ -1,0 +1,76 @@
+import { TasksRepository } from '../repositories';
+import { Task, TaskCreate } from '@secretary/shared';
+
+export class TaskService {
+  constructor(private tasksRepo: TasksRepository) {}
+
+  findAll(filters?: { status?: string; priority?: number; due_before?: number }): Task[] {
+    let tasks: Task[] = [];
+    if (filters?.status) {
+      tasks = this.tasksRepo.findByStatus(filters.status);
+    } else {
+      tasks = this.tasksRepo.findAll();
+    }
+    
+    if (filters?.priority) tasks = tasks.filter(t => t.priority === filters.priority);
+    if (filters?.due_before) tasks = tasks.filter(t => t.due_ts && t.due_ts <= filters.due_before!);
+    
+    return tasks;
+  }
+
+  findById(id: string): Task | null {
+    return this.tasksRepo.findById(id);
+  }
+
+  create(data: TaskCreate): Task {
+    const defaultData = {
+      priority: 2 as const,
+      status: "todo" as const,
+      position: 0,
+      time_estimate: 30,
+      energy_level: "medium" as const,
+      task_type: "deep_work" as const,
+      is_splittable: false,
+      time_preference: "either" as const,
+      progress: 0,
+      ...data
+    };
+    return this.tasksRepo.create(defaultData);
+  }
+
+  update(id: string, updates: Partial<Task>): Task | null {
+    return this.tasksRepo.update(id, updates);
+  }
+
+  updateProgress(id: string, progress: number): Task | null {
+    const clamped = Math.max(0, Math.min(100, progress));
+    const updates: Partial<Task> = { progress: clamped };
+    if (clamped === 100) updates.status = 'done';
+    else if (clamped > 0) updates.status = 'in_progress' as any;
+    else updates.status = 'todo';
+    return this.tasksRepo.update(id, updates);
+  }
+
+  reorder(orderedIds: string[]): void {
+    this.tasksRepo.updatePositions(orderedIds);
+  }
+
+  negotiateReschedule(id: string): Task | null {
+    const task = this.tasksRepo.findById(id);
+    if (!task) return null;
+
+    // Calculate tomorrow at 8:00 AM
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(8, 0, 0, 0);
+
+    return this.tasksRepo.update(id, {
+      due_ts: tomorrow.getTime(),
+      pinned_time: 480 // 8:00 AM is the start of High Energy band
+    });
+  }
+
+  delete(id: string): boolean {
+    return this.tasksRepo.delete(id);
+  }
+}
