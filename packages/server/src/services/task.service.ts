@@ -1,13 +1,19 @@
 import { TasksRepository } from '../repositories';
 import { Task, TaskCreate } from '@secretary/shared';
 
-export class TaskService {
-  constructor(private tasksRepo: TasksRepository) {}
+import { EventBus } from '../scheduler/event-bus';
 
-  findAll(filters?: { status?: string; priority?: number; due_before?: number }): Task[] {
+export class TaskService {
+  constructor(private tasksRepo: TasksRepository, private eventBus: EventBus) {}
+
+  findAll(filters?: { status?: string | string[]; priority?: number; due_before?: number }): Task[] {
     let tasks: Task[] = [];
     if (filters?.status) {
-      tasks = this.tasksRepo.findByStatus(filters.status);
+      if (Array.isArray(filters.status)) {
+        tasks = filters.status.flatMap(s => this.tasksRepo.findByStatus(s));
+      } else {
+        tasks = this.tasksRepo.findByStatus(filters.status);
+      }
     } else {
       tasks = this.tasksRepo.findAll();
     }
@@ -39,16 +45,21 @@ export class TaskService {
   }
 
   update(id: string, updates: Partial<Task>): Task | null {
-    return this.tasksRepo.update(id, updates);
+    const task = this.tasksRepo.update(id, updates);
+    if (task) this.eventBus.emit('data.changed', { id, action: 'update' });
+    return task;
   }
 
   updateProgress(id: string, progress: number): Task | null {
     const clamped = Math.max(0, Math.min(100, progress));
     const updates: Partial<Task> = { progress: clamped };
     if (clamped === 100) updates.status = 'done';
-    else if (clamped > 0) updates.status = 'in_progress' as any;
+    else if (clamped > 0) updates.status = 'in_progress';
     else updates.status = 'todo';
-    return this.tasksRepo.update(id, updates);
+    
+    const task = this.tasksRepo.update(id, updates);
+    if (task) this.eventBus.emit('data.changed', { id, action: 'progress' });
+    return task;
   }
 
   reorder(orderedIds: string[]): void {

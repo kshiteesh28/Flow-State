@@ -18,7 +18,7 @@ export const scheduleRouter = (
     const startMs = startObj.getTime();
     const endMs = startMs + 86400000;
 
-    const tasks = taskService.findAll({ status: 'todo' });
+    const tasks = taskService.findAll({ status: ['todo', 'in_progress'] });
     const events = calendarService.findAll(startMs, endMs);
     
     const result = isToday

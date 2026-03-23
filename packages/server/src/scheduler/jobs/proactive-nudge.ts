@@ -142,8 +142,8 @@ export class ProactiveNudgeJob {
     // Advance index for this specific pool
     this.currentMessageIndices[category] = (idx + 1) % messages.length;
 
-    logger.info(`[ProactiveNudgeJob] Nudge: ${category} — "${message}"`);
-    this.eventBus.emit('secretary.nudge', { category, message });
+    logger.info(`[NudgeSystem] Nudge: ${category} — "${message}"`);
+    this.eventBus.emit('flowstate.nudge', { category, message });
     cd.lastFired = now;
 
     return true;

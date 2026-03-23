@@ -168,13 +168,17 @@ export class ScheduleDesignerService {
 
       if (bestTaskIdx > -1 && bestSlotStart > -1) {
         const t = pendingTasks[bestTaskIdx];
-        const duration = Math.min(t.remaining_estimate, 90); // cap single block at 90m
+        const duration = t.is_splittable ? Math.min(t.remaining_estimate, 90) : t.remaining_estimate; 
         
         // Find next collision
         const nextBlock = blocks.filter(b => b.start_ts >= bestSlotStart).sort((a,b) => a.start_ts - b.start_ts)[0];
-        const fitDuration = Math.min(duration, (nextBlock ? nextBlock.start_ts : dayEndMin) - bestSlotStart);
+        const maxContiguousGap = (nextBlock ? nextBlock.start_ts : dayEndMin) - bestSlotStart;
+        const fitDuration = Math.min(duration, maxContiguousGap);
         
-        if (fitDuration >= 15) {
+        // For non-splittable tasks, we ONLY schedule it if it fits entirely in this gap
+        const canFit = t.is_splittable ? (fitDuration >= 15) : (fitDuration >= t.remaining_estimate);
+
+        if (canFit) {
           blocks.push({
             type: 'task',
             start_ts: bestSlotStart,
@@ -189,10 +193,12 @@ export class ScheduleDesignerService {
             pendingTasks.splice(bestTaskIdx, 1);
           }
         } else {
-           // Not enough room for even 15 mins for this task here.
-           // To prevent infinite loop in this simplified version, remove it if it can't fit anywhere
-           // In a real system we'd mark this slot+task combo as invalid or splice the task if splittable
-           t.remaining_estimate = 0;
+           // Not enough room for this task here (or non-splittable can't fit).
+           // If we're greedy and couldn't find ANY other task, we'd eventually break.
+           // However, to prevent a single big task from blocking all smaller tasks,
+           // we should ideally mark this task as "un-schedulable" for this iteration.
+           // For this simplified logic, we'll mark this task as processed to avoid an infinite loop
+           // if it truly can't fit anywhere in the current day's gaps.
            pendingTasks.splice(bestTaskIdx, 1);
         }
       } else {

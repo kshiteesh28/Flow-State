@@ -74,7 +74,7 @@ const cacheRepo = new IntegrationCacheRepository(db);
 
 // Initialize Services
 const calendarService = new CalendarService(eventsRepo, tasksRepo, schedulesRepo);
-const taskService = new TaskService(tasksRepo);
+const taskService = new TaskService(tasksRepo, eventBus);
 const reminderService = new ReminderService(remindersRepo);
 const noteService = new NoteService(notesRepo);
 const scheduleDesigner = new ScheduleDesignerService();
@@ -109,7 +109,7 @@ new DailyBriefTriggerJob(eventBus).start();
 new ProactiveNudgeJob(eventBus).start();
 
 // Wire Proactive Alerts to Desktop Notifications
-eventBus.on('secretary.nudge', (p: any) => {
+eventBus.on('flowstate.nudge', (p: any) => {
   const categoryStr = p.category ? p.category.charAt(0).toUpperCase() + p.category.slice(1) : 'Flow-State';
   notificationService.notify(`Nudge: ${categoryStr}`, p.message);
 });
