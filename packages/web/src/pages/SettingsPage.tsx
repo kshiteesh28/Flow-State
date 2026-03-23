@@ -3,7 +3,7 @@ import {
   Palette, Bell, Bot, Calendar, Mic, MessageSquare, 
   FlaskConical, Database, Monitor, Save, Download, 
   Upload, CheckCircle2, Shield, Clock, Zap, 
-  Moon, Sun, Command, Trash2, RefreshCw
+  Sun, Moon, Command, Trash2, RefreshCw
 } from 'lucide-react';
 
 import { api } from '../services/api';
@@ -193,7 +193,7 @@ export const SettingsPage = () => {
         <BentoCard colSpan={2} padding="1.5rem">
           <SectionHeader icon={Palette} label="Appearance" color="var(--color-purple)" />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-            {(['apple', 'ocean'] as const).map(t => {
+            {(['apple', 'ocean', 'sage', 'gear5'] as const).map(t => {
               const active = (config.theme === t) || (!config.theme && t === 'apple');
               return (
                 <label key={t} style={{ cursor: 'pointer', position: 'relative' }}>
@@ -219,16 +219,16 @@ export const SettingsPage = () => {
                       height: '48px', 
                       borderRadius: '8px', 
                       marginBottom: '0.75rem', 
-                      background: t === 'apple' ? 'linear-gradient(135deg, #f5f5f7 0%, #d1d1d6 100%)' : 'linear-gradient(135deg, #010101 0%, #1a1a1a 100%)',
+                      background: t === 'apple' ? 'linear-gradient(135deg, #f5f5f7 0%, #d1d1d6 100%)' : t === 'ocean' ? 'linear-gradient(135deg, #1e293b 0%, #334155 100%)' : t === 'sage' ? 'linear-gradient(135deg, #fffbf0 0%, #fef3c7 100%)' : 'linear-gradient(135deg, #fdf4ff 0%, #f3e8ff 100%)',
                       border: '1px solid var(--color-border)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center'
                     }}>
-                      {t === 'apple' ? <Sun size={20} color="#1d1d1f" /> : <Moon size={20} color="#f5f5f7" />}
+                      {t === 'apple' ? <Sun size={20} color="#1d1d1f" /> : t === 'ocean' ? <Moon size={20} color="#f8fafc" /> : t === 'sage' ? <Sun size={20} color="#ea580c" /> : <Sun size={20} color="#6d28d9" />}
                     </div>
                     <span style={{ fontWeight: 700, fontSize: '0.85rem', color: active ? 'var(--color-accent)' : 'var(--color-text-primary)' }}>
-                      {t === 'apple' ? 'Light Breeze' : 'Ocean Depth'}
+                      {t === 'apple' ? 'Light Breeze' : t === 'ocean' ? 'Ocean Depth' : t === 'sage' ? 'Autumn Scroll' : 'Nebula Haze'}
                     </span>
                   </div>
                 </label>

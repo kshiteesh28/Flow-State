@@ -59,23 +59,75 @@
 }
 
 [data-theme="ocean"] {
-  --color-bg: #010101; /* OLED Black */
-  --color-surface: rgba(26, 26, 26, 0.7);
-  --color-surface-elevated: #1f2937;
-  --color-text-primary: #ffffff;
-  --color-text-secondary: #a1a1aa;
-  --color-text-tertiary: #71717a;
-  --color-accent: #38bdf8; /* Brighter accent for dark */
+  --color-bg: #1e293b; /* Softer Slate Navy Dark */
+  --color-surface: rgba(30, 41, 59, 0.75);
+  --color-surface-elevated: #334155;
+  --color-text-primary: #f8fafc;
+  --color-text-secondary: #cbd5e1;
+  --color-text-tertiary: #94a3b8;
+  --color-accent: #38bdf8; /* Vibrant Cyan/Teal on dark */
   --color-accent-hover: #7dd3fc;
-  --color-border: rgba(255, 255, 255, 0.08);
-  --color-border-strong: rgba(255, 255, 255, 0.15);
-  --glass-bg: rgba(15, 15, 15, 0.85);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-border-strong: rgba(255, 255, 255, 0.2);
+  --glass-bg: rgba(15, 23, 42, 0.85); /* Slightly darker slate for glass */
+  --glass-border: rgba(255, 255, 255, 0.1);
   
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.6);
-  --shadow-xl: 0 32px 64px rgba(0, 0, 0, 0.7);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --shadow-xl: 0 32px 64px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="sage"] {
+  --color-bg: #fffbf0; /* Warm Paper / Scroll */
+  --color-surface: rgba(255, 250, 240, 0.8);
+  --color-surface-elevated: #ffffff;
+  --color-text-primary: #431407; /* Dark Reddish-Brown */
+  --color-text-secondary: #7c2d12;
+  --color-text-tertiary: #9a3412;
+  --color-accent: #ea580c; /* Sage Orange */
+  --color-accent-hover: #c2410c;
+  --color-border: rgba(234, 88, 12, 0.15);
+  --color-border-strong: rgba(234, 88, 12, 0.3);
+  --glass-bg: rgba(255, 251, 235, 0.85);
+  --glass-border: rgba(234, 88, 12, 0.2);
+  
+  --color-green: #65a30d; /* Sage green */
+  --color-orange: #ea580c;
+  --color-red: #dc2626;
+  --color-purple: #9333ea;
+  --color-blue: #0284c7;
+
+  --shadow-sm: 0 2px 8px rgba(234, 88, 12, 0.08);
+  --shadow-md: 0 8px 24px rgba(234, 88, 12, 0.12);
+  --shadow-lg: 0 16px 40px rgba(234, 88, 12, 0.15);
+  --shadow-xl: 0 32px 64px rgba(234, 88, 12, 0.2);
+}
+
+[data-theme="gear5"] {
+  --color-bg: #fdf4ff; /* Pale Fuchsia/Purple Canvas */
+  --color-surface: rgba(255, 255, 255, 0.85);
+  --color-surface-elevated: #ffffff;
+  --color-text-primary: #4c1d95; /* Deep Haki Purple Text */
+  --color-text-secondary: #6d28d9;
+  --color-text-tertiary: #8b5cf6;
+  --color-accent: #ef4444; /* Luffy Red Accent */
+  --color-accent-hover: #dc2626;
+  --color-border: rgba(139, 92, 246, 0.2);
+  --color-border-strong: rgba(139, 92, 246, 0.35);
+  --glass-bg: rgba(253, 244, 255, 0.85);
+  --glass-border: rgba(139, 92, 246, 0.25);
+  
+  --color-green: #10b981;
+  --color-orange: #f59e0b;
+  --color-red: #ef4444; /* Luffy red */
+  --color-purple: #8b5cf6;
+  --color-blue: #3b82f6;
+
+  --shadow-sm: 0 2px 8px rgba(139, 92, 246, 0.15);
+  --shadow-md: 0 8px 24px rgba(139, 92, 246, 0.2);
+  --shadow-lg: 0 16px 40px rgba(139, 92, 246, 0.25);
+  --shadow-xl: 0 32px 64px rgba(139, 92, 246, 0.3);
 }
 
 /* Reset */
