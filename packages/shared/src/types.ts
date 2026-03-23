@@ -31,7 +31,7 @@ export interface Task {
   title: string;
   due_ts?: number | null;
   priority: 1 | 2 | 3;
-  status: "todo" | "done" | "cancelled";
+  status: "todo" | "in_progress" | "done" | "cancelled";
   project?: string | null;
   tags?: string | null;
   created_at: number;

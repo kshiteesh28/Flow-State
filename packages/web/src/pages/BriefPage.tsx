@@ -69,7 +69,7 @@ export default function BriefPage() {
 
   if (!brief) return null;
 
-  const todoTasks  = (brief.tasks ?? []).filter(t => t.status === 'todo');
+  const todoTasks  = (brief.tasks ?? []).filter(t => t.status === 'todo' || t.status === 'in_progress');
   const overdue    = brief.overdue_tasks ?? [];
   const events     = brief.events ?? [];
   const reminders  = brief.reminders ?? [];

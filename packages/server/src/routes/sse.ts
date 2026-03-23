@@ -11,13 +11,17 @@ export const sseRouter = new Elysia({ prefix: '/api/events/stream' })
       const id = Math.random().toString(36).substring(7);
       let isClosed = false;
       
-      const dispatch = (type: string, payload: any) => {
+      const dispatch = async (type: string, payload: any) => {
         if (isClosed) return;
         try {
-          stream.send({ type, payload });
+          await stream.send({ type, payload });
         } catch (err) {
-          logger.warn(`[SSE] Send failed for client ${id}, closing`);
-          cleanup();
+          // It's possible the controller is already closed even before we send,
+          // or during the send. We catch it and ensure cleanup is only done once.
+          if (!isClosed) {
+            logger.warn(`[SSE] Send failed for client ${id}, cleaning up`);
+            cleanup();
+          }
         }
       };
 
@@ -27,7 +31,7 @@ export const sseRouter = new Elysia({ prefix: '/api/events/stream' })
         'brief.ready': (p) => dispatch('brief.ready', p),
         'meeting.approaching': (p) => dispatch('meeting.approaching', p),
         'data.changed': (p) => dispatch('data.changed', p),
-        'secretary.nudge': (p) => dispatch('secretary.nudge', p),
+        'flowstate.nudge': (p) => dispatch('flowstate.nudge', p),
         'config.changed': (p) => dispatch('config.changed', p)
       };
 
@@ -35,15 +39,19 @@ export const sseRouter = new Elysia({ prefix: '/api/events/stream' })
         eventBus.on(event, listener);
       }
 
-      const keepaliveInterval = setInterval(() => {
-        dispatch('keepalive', { timestamp: Date.now() });
+      const keepaliveIntervalId = setInterval(() => {
+        if (!isClosed) {
+          dispatch('keepalive', { timestamp: Date.now() });
+        }
       }, 30000);
 
       const cleanup = () => {
         if (isClosed) return;
         isClosed = true;
+        
         logger.info(`[SSE] Cleaning up client ${id}`);
-        clearInterval(keepaliveInterval);
+        clearInterval(keepaliveIntervalId);
+        
         for (const [event, listener] of Object.entries(listeners)) {
           eventBus.off(event, listener);
         }

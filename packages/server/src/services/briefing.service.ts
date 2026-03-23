@@ -19,7 +19,10 @@ export class BriefingService {
     const events = this.eventsRepo.findByDateRange(startMs, endMs);
     const rawTasksDueToday = this.tasksRepo.findByDueDate(startMs, endMs);
     const tasksDueToday = rawTasksDueToday.filter(t => t.status !== 'cancelled');
-    const allTodoTasks = this.tasksRepo.findByStatus('todo');
+    const allTodoTasks = [
+      ...this.tasksRepo.findByStatus('todo'),
+      ...this.tasksRepo.findByStatus('in_progress')
+    ];
     
     const now = Date.now();
     const isToday = dateStr === new Date().toISOString().split('T')[0];
@@ -47,7 +50,7 @@ export class BriefingService {
     const scheduledOverdue = schedule.blocks
       .filter(b => b.type === 'task' && b.task_id && b.end_ts < now)
       .map(b => allTodoTasks.find(t => t.id === b.task_id))
-      .filter((t): t is any => !!t && t.status === 'todo');
+      .filter((t): t is any => !!t && (t.status === 'todo' || t.status === 'in_progress'));
 
     const mergedOverdue = [...overdue_tasks];
     for (const st of scheduledOverdue) {
@@ -59,12 +62,13 @@ export class BriefingService {
     // Return all tasks that are either due today or part of the schedule
     const scheduledTaskIds = schedule.blocks.filter(b => b.type === 'task' && b.task_id).map(b => b.task_id);
     const relevantTasks = allTodoTasks.filter(t => 
-      tasksDueToday.some(td => td.id === t.id) || scheduledTaskIds.includes(t.id)
+      t.status === 'in_progress' || tasksDueToday.some(td => td.id === t.id) || scheduledTaskIds.includes(t.id)
     );
 
     // Also include done tasks that were scheduled today so they don't disappear from the UI
     const allTasksForDate = this.tasksRepo.findAll().filter(t => 
-      relevantTasks.some(rt => rt.id === t.id) || (scheduledTaskIds.includes(t.id) && t.status === 'done')
+      relevantTasks.some(rt => rt.id === t.id) || 
+      (scheduledTaskIds.includes(t.id) && (t.status === 'done' || t.status === 'in_progress'))
     );
 
     const { pluginRegistry } = await import('../integrations/plugin-registry');

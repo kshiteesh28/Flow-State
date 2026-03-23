@@ -17,12 +17,12 @@ export class TasksRepository extends BaseRepository<Task> {
   }
 
   findOverdue(nowMs: number): Task[] {
-    return this.db.query<Task, any>(`SELECT * FROM tasks WHERE status = 'todo' AND due_ts < $now ORDER BY due_ts ASC`)
+    return this.db.query<Task, any>(`SELECT * FROM tasks WHERE status IN ('todo', 'in_progress') AND due_ts < $now ORDER BY due_ts ASC`)
       .all({ $now: nowMs });
   }
 
   findPinnedTodos(): Task[] {
-    return this.db.query<Task, any>(`SELECT * FROM tasks WHERE status = 'todo' AND pinned_time IS NOT NULL`).all();
+    return this.db.query<Task, any>(`SELECT * FROM tasks WHERE status IN ('todo', 'in_progress') AND pinned_time IS NOT NULL`).all();
   }
 
   create(data: Omit<Task, 'id' | 'created_at' | 'updated_at'>): Task {
