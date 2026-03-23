@@ -4,7 +4,9 @@ import { getConfig } from '../config';
 export class ScheduleDesignerService {
   private msToMinuteOfDay(ms: number, dateStr: string): number {
     const d = new Date(ms);
-    const ref = new Date(dateStr + 'T00:00:00');
+    // Use local components to avoid UTC shifts
+    const [y, m, day] = dateStr.split('-').map(Number);
+    const ref = new Date(y, m - 1, day, 0, 0, 0); 
     return Math.floor((d.getTime() - ref.getTime()) / 60000);
   }
 
@@ -13,12 +15,13 @@ export class ScheduleDesignerService {
     return h * 60 + m;
   }
 
-  private getEnergyBand(minute: number): EnergyLevel {
-    // arbitrary simple energy band
-    if (minute >= 480 && minute < 660) return "high"; // 8am-11am
-    if (minute >= 660 && minute < 720) return "medium"; // 11am-12pm
-    if (minute >= 750 && minute < 840) return "low"; // 12:30pm-2pm
-    return "medium";
+  private getEnergyBand(minute: number, dayStart: number, dayEnd: number): EnergyLevel {
+    const range = dayEnd - dayStart;
+    const progress = (minute - dayStart) / range;
+    
+    if (progress < 0.35) return "high";   // First ~3.5 hours of a 10h day
+    if (progress < 0.70) return "medium"; // Middle ~3.5 hours
+    return "low";                        // Final ~3 hours
   }
 
   public designSchedule(
@@ -29,7 +32,15 @@ export class ScheduleDesignerService {
   ): { blocks: ScheduleBlock[], overflow: OverflowSuggestion[] } {
     const config = getConfig().proactive;
     const dayStartMin = this.parseTime(config.scheduleDayStart);
-    const dayEndMin = this.parseTime(config.scheduleDayEnd);
+    let dayEndMin = this.parseTime(config.scheduleDayEnd);
+    
+    // If dayEndMin is midnight (00:00) or earlier than start, treat as end of 24h cycle
+    if (dayEndMin === 0 || dayEndMin <= dayStartMin) {
+      dayEndMin = 1440;
+    }
+    
+    const dayRange = dayEndMin - dayStartMin;
+    
     const lunchStart = this.parseTime(config.scheduleLunchStartTime);
     const lunchEnd = lunchStart + config.scheduleLunchDurationMin;
     const dinnerStart = this.parseTime(config.scheduleDinnerStartTime);
@@ -51,7 +62,7 @@ export class ScheduleDesignerService {
       remaining_estimate: Math.max(15, Math.ceil((t.time_estimate || 30) * (100 - (t.progress || 0)) / 100))
     }));
 
-    // 2. Fixed blocks (meetings with buffers, lunch, dinner, flex anchors, and pinned tasks)
+    // 2. Fixed blocks (meetings with buffers, lunch, dinner, and pinned tasks)
     const blocks: ScheduleBlock[] = [];
     
     // Pinned Tasks (treated as fixed events)
@@ -71,18 +82,6 @@ export class ScheduleDesignerService {
     // Lunch & Dinner
     blocks.push({ type: 'lunch', start_ts: lunchStart, end_ts: lunchEnd, title: 'Lunch', energy_band: 'medium' });
     blocks.push({ type: 'dinner', start_ts: dinnerStart, end_ts: dinnerEnd, title: 'Dinner', energy_band: 'low' });
-
-    // Flex anchors (architectural requirement: 4 anchors taking total 15% of day)
-    const flexMinutes = Math.round(((dayEndMin - dayStartMin) * 0.15) / 4);
-    const flexAnchors = [600, 840, 960, 1200]; // 10am, 2pm, 4pm, 8pm
-    flexAnchors.forEach(m => {
-      if (m >= dayStartMin && m < dayEndMin) {
-        // Only add flex if it doesn't overlap a pinned task or event significantly
-        if (!blocks.some(b => m < b.end_ts && (m + flexMinutes) > b.start_ts)) {
-          blocks.push({ type: 'flex', start_ts: m, end_ts: m + flexMinutes, title: 'Flex Space', energy_band: 'low' });
-        }
-      }
-    });
 
     // Events with buffers
     events.forEach(e => {
@@ -113,9 +112,6 @@ export class ScheduleDesignerService {
     const minStart = fromMinuteOfDay !== undefined ? Math.max(dayStartMin, fromMinuteOfDay) : dayStartMin;
     const overflow: OverflowSuggestion[] = [];
     
-    let currentMin = minStart;
-    const step = 15;
-    
     // Greedy placement with scoring
     const MAX_ITERATIONS = pendingTasks.length * 100 + 1; // Safeguard
     let iterations = 0;
@@ -127,18 +123,18 @@ export class ScheduleDesignerService {
       let bestScore = -Infinity;
 
       // Find the absolute best task + slot combination available
-      // We check from minStart up to dayEndMin in 15min increments where there is no block
       for (let m = minStart; m < dayEndMin; m += 15) {
         // Skip if blocked
         if (blocks.some(b => m >= b.start_ts && m < b.end_ts)) continue;
 
-        const currentEnergy = this.getEnergyBand(m);
+        const currentEnergy = this.getEnergyBand(m, dayStartMin, dayEndMin);
 
         pendingTasks.forEach((t, idx) => {
           let score = 0;
           // Urgency
-          if (t.due_ts && t.due_ts < Date.now()) score += weights.urgency * 10;
-          else if (t.due_ts && t.due_ts < Date.now() + 86400000) score += weights.urgency * 8;
+          const now = Date.now();
+          if (t.due_ts && t.due_ts < now) score += weights.urgency * 40; // High multiplier for overdue
+          else if (t.due_ts && t.due_ts < now + 86400000) score += weights.urgency * 8;
           
           // Importance
           score += weights.importance * (t.priority === 1 ? 10 : t.priority === 2 ? 5 : 2);
@@ -146,9 +142,10 @@ export class ScheduleDesignerService {
           // Energy fit
           if (t.energy_level === currentEnergy) score += weights.energy_fit * 5;
           
-          // Time preference
-          if (t.time_preference === 'morning' && m < 720) score += weights.time_pref_fit * 5;
-          else if (t.time_preference === 'evening' && m >= 1020) score += weights.time_pref_fit * 5;
+          // Time preference (Dynamic morning/evening relative to the day range)
+          const midPoint = dayStartMin + (dayRange / 2);
+          if (t.time_preference === 'morning' && m < midPoint) score += weights.time_pref_fit * 5;
+          else if (t.time_preference === 'evening' && m >= midPoint) score += weights.time_pref_fit * 5;
 
           // Added context bonus logic per documentation
           if (blocks.length > 0) {
@@ -175,15 +172,20 @@ export class ScheduleDesignerService {
         const maxContiguousGap = (nextBlock ? nextBlock.start_ts : dayEndMin) - bestSlotStart;
         const fitDuration = Math.min(duration, maxContiguousGap);
         
-        // For non-splittable tasks, we ONLY schedule it if it fits entirely in this gap
-        const canFit = t.is_splittable ? (fitDuration >= 15) : (fitDuration >= t.remaining_estimate);
+        // Squeeze logic: if it is overdue or priority 1, and we are near the end of the day,
+        // we allow scheduling it even if it doesn't fit entirely (trimming it)
+        const isUrgent = t.due_ts && t.due_ts < Date.now() || t.priority === 1;
+        
+        const canFit = t.is_splittable 
+          ? (fitDuration >= 15) 
+          : (fitDuration >= t.remaining_estimate || (isUrgent && fitDuration >= 15));
 
         if (canFit) {
           blocks.push({
             type: 'task',
             start_ts: bestSlotStart,
             end_ts: bestSlotStart + fitDuration,
-            title: t.title,
+            title: t.title + (fitDuration < t.remaining_estimate ? ' (Squeezed)' : ''),
             task_id: t.id,
             energy_band: t.energy_level
           });
@@ -192,22 +194,46 @@ export class ScheduleDesignerService {
           if (t.remaining_estimate <= 0) {
             pendingTasks.splice(bestTaskIdx, 1);
           }
+          // Resort blocks after adding one
+          blocks.sort((a, b) => a.start_ts - b.start_ts);
         } else {
-           // Not enough room for this task here (or non-splittable can't fit).
-           // If we're greedy and couldn't find ANY other task, we'd eventually break.
-           // However, to prevent a single big task from blocking all smaller tasks,
-           // we should ideally mark this task as "un-schedulable" for this iteration.
-           // For this simplified logic, we'll mark this task as processed to avoid an infinite loop
-           // if it truly can't fit anywhere in the current day's gaps.
-           pendingTasks.splice(bestTaskIdx, 1);
+           const failedTask = pendingTasks.splice(bestTaskIdx, 1)[0];
+           overflow.push({ task_id: failedTask.id, action: 'defer' });
         }
       } else {
-        // No slots left or no tasks fit
         break;
       }
     }
 
-    // 3.5 Insert Microbreaks per Architecture specs
+    // 4. Fill gaps with Flex Space (architectural requirement: 4 anchors taking total 15% of day)
+    // We only add flex if there's space LEFT after tasks
+    const flexMinutes = Math.round((dayRange * 0.15) / 4);
+    const flexAnchors = [
+       dayStartMin + Math.round(dayRange * 0.2),
+       dayStartMin + Math.round(dayRange * 0.45),
+       dayStartMin + Math.round(dayRange * 0.7),
+       dayStartMin + Math.round(dayRange * 0.9)
+    ];
+
+    flexAnchors.forEach(m => {
+      if (m >= minStart && m < dayEndMin) {
+        // Find the first available slice of at least 15 min near this anchor
+        // We look up to 60 mins around the anchor
+        for (let offset = 0; offset <= 60; offset += 15) {
+          const testStart = m + offset;
+          if (testStart >= dayEndMin) break;
+          const duration = Math.min(flexMinutes, dayEndMin - testStart);
+          if (duration < 15) break;
+
+          if (!blocks.some(b => testStart < b.end_ts && (testStart + duration) > b.start_ts)) {
+            blocks.push({ type: 'flex', start_ts: testStart, end_ts: testStart + duration, title: 'Flex Space', energy_band: 'low' });
+            break;
+          }
+        }
+      }
+    });
+
+    // 5. Insert Microbreaks per Architecture specs
     blocks.sort((a, b) => a.start_ts - b.start_ts);
     
     for (let i = 0; i < blocks.length - 1; i++) {
@@ -215,9 +241,7 @@ export class ScheduleDesignerService {
         const next = blocks[i+1];
 
         if (current.type === 'task' && next.type === 'task') {
-             // Are they contiguous?
              if (current.end_ts === next.start_ts) {
-                 // Calculate contiguous duration backward to see if it exceeds 90m
                  let contiguousDuration = current.end_ts - current.start_ts;
                  let j = i - 1;
                  while (j >= 0 && blocks[j].type === 'task' && blocks[j].end_ts === blocks[j+1].start_ts) {
@@ -226,7 +250,6 @@ export class ScheduleDesignerService {
                  }
                  
                  if (contiguousDuration >= 90) {
-                     // Insert a 5 minute Micro-break
                      if (next.end_ts - next.start_ts > 15) {
                          next.start_ts += 5;
                          blocks.splice(i + 1, 0, {
@@ -236,14 +259,14 @@ export class ScheduleDesignerService {
                              title: 'Micro-break',
                              energy_band: 'low'
                          });
-                         i++; // skip the newly inserted break
+                         i++;
                      }
                  }
              }
         }
     }
 
-    // 3.6 The Palate Cleanser: Insert 10m break between back-to-back High Energy tasks
+    // 6. The Palate Cleanser: Insert 10m break between back-to-back High Energy tasks
     blocks.sort((a, b) => a.start_ts - b.start_ts);
     for (let i = 0; i < blocks.length - 1; i++) {
       const current = blocks[i];
@@ -258,7 +281,6 @@ export class ScheduleDesignerService {
         const nudges = Object.values(wellnessNudges).flat() as string[];
         const title = nudges.length > 0 ? nudges[Math.floor(Math.random() * nudges.length)] : 'Palate Cleanser (Stretch)';
 
-        // Insert cleanser
         blocks.splice(i + 1, 0, {
           type: 'break',
           start_ts: current.end_ts,
@@ -267,40 +289,34 @@ export class ScheduleDesignerService {
           energy_band: 'low'
         });
 
-        // Shift next items or trim if collision with pinned
         let collisionIdx = -1;
         for (let j = i + 2; j < blocks.length; j++) {
           const b = blocks[j];
-          // Check if this block is pinned or a meeting
-          if (b.type === 'meeting' || b.type === 'lunch' || b.type === 'dinner') {
+          if (b.type === 'meeting' || b.type === 'lunch' || b.type === 'dinner' || b.type === 'flex') {
             collisionIdx = j;
             break;
           }
         }
 
         if (collisionIdx === -1) {
-          // Pure shift for everything after cleanser
           for (let j = i + 2; j < blocks.length; j++) {
             blocks[j].start_ts += cleanserDuration;
             blocks[j].end_ts += cleanserDuration;
           }
         } else {
-          // Trim the task that was just split to make room, without shifting fixed items
-          // Or more simply for this greedy impl: shift up to the collision
           for (let j = i + 2; j < collisionIdx; j++) {
             blocks[j].start_ts += cleanserDuration;
             blocks[j].end_ts += cleanserDuration;
-            // Ensure we don't bleed into the fixed block
             if (blocks[j].end_ts > blocks[collisionIdx].start_ts) {
                blocks[j].end_ts = blocks[collisionIdx].start_ts;
             }
           }
         }
-        i++; // skip inserted break
+        i++;
       }
     }
 
-    // 4. Handle overflow
+    // 7. Handle remaining overflow
     pendingTasks.forEach(t => {
       if (t.priority === 1) overflow.push({ task_id: t.id, action: 'trim', suggested_estimate: 15 });
       else overflow.push({ task_id: t.id, action: 'defer' });
@@ -308,8 +324,9 @@ export class ScheduleDesignerService {
 
     blocks.sort((a, b) => a.start_ts - b.start_ts);
 
-    // Convert to real timestamps
-    const refTime = new Date(dateStr + 'T00:00:00').getTime();
+    // Convert to real timestamps using local midnight
+    const [y, m, day] = dateStr.split('-').map(Number);
+    const refTime = new Date(y, m - 1, day, 0, 0, 0).getTime();
     blocks.forEach(b => {
       b.start_ts = refTime + b.start_ts * 60000;
       b.end_ts = refTime + b.end_ts * 60000;

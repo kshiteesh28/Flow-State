@@ -3,9 +3,12 @@ import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
+import { Calendar, Plus, MapPin, AlignLeft, X, Trash2, Clock } from 'lucide-react';
+
 import { api } from '../services/api';
 import { useEventStream } from '../services/sse';
 import NegotiatorModal from '../components/NegotiatorModal';
+import { hapticFeedback } from '../services/capacitor';
 
 const defaultForm = { id: '', title: '', start_dt: '', end_dt: '', all_day: false, location: '', description: '' };
 
@@ -36,7 +39,7 @@ export const CalendarPage = () => {
   useEffect(() => { load(); }, []);
 
   useEventStream((type: string, payload: any) => {
-    if (type === 'data.changed' && payload?.entity === 'event') load();
+    if ((type === 'data.changed' && payload?.entity === 'event') || type === 'schedule.reordered') load();
   });
 
   const openCreate = (startDt?: string, endDt?: string, allDay?: boolean) => {
@@ -45,6 +48,7 @@ export const CalendarPage = () => {
     const end   = endDt   ?? toLocalISO(new Date(new Date(start).getTime() + 3600000));
     setForm({ ...defaultForm, start_dt: start, end_dt: end, all_day: allDay ?? false });
     setIsModal(true);
+    hapticFeedback('light');
   };
 
   const openEdit = (event: any) => {
@@ -55,6 +59,7 @@ export const CalendarPage = () => {
       all_day: event.all_day, location: event.location ?? '', description: event.description ?? '',
     });
     setIsModal(true);
+    hapticFeedback('light');
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -83,10 +88,12 @@ export const CalendarPage = () => {
       if (form.id) { await api.put(`/api/events/${form.id}`, payload); }
       else         { await api.post('/api/events', payload); }
       setIsModal(false);
-      window.dispatchEvent(new CustomEvent('secretary.success', { detail: { message: form.id ? 'Event updated' : 'Event scheduled' } }));
+      hapticFeedback('medium');
+      window.dispatchEvent(new CustomEvent('flowstate.success', { detail: { message: form.id ? 'Event updated' : 'Event scheduled' } }));
       load();
     } catch (err: any) {
       if (err.status === 409 && err.task) {
+        hapticFeedback('heavy');
         setConflictData({ task: err.task, event: { ...payload } });
         return;
       }
@@ -112,8 +119,12 @@ export const CalendarPage = () => {
   const handleDelete = async () => {
     if (!form.id) return;
     if (!confirm(`Delete "${form.title}"?`)) return;
-    await api.delete(`/api/events/${form.id}`);
-    setIsModal(false); load();
+    try {
+      await api.delete(`/api/events/${form.id}`);
+      hapticFeedback('heavy');
+      setIsModal(false); 
+      load();
+    } catch {}
   };
 
   const fcEvents = events.map(e => ({
@@ -123,74 +134,120 @@ export const CalendarPage = () => {
   }));
 
   return (
-    <div className="fade-in" style={{ margin: '0 auto' }}>
-      <div className="flex items-center justify-between mb-6">
+    <div className="fade-in">
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h1 className="text-4xl font-bold tracking-tight">Calendar</h1>
-          <p className="text-sec mt-1 text-sm">{events.length} events loaded</p>
+          <h1 style={{ fontSize: 'clamp(1.5rem, 5vw, 2.5rem)', fontWeight: 900, letterSpacing: '-0.04em', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <Calendar size={28} color="var(--color-accent)" strokeWidth={2.5} />
+            Calendar
+          </h1>
+          <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem', marginTop: '0.2rem' }}>
+            {fcEvents.length} events categorized this quarter
+          </p>
         </div>
-        <button className="btn-primary" onClick={() => openCreate()}>+ New Event</button>
+        <button className="btn-primary" onClick={() => openCreate()} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0.65rem 1.1rem', borderRadius: 'var(--radius-xl)' }}>
+          <Plus size={18} /> New Event
+        </button>
       </div>
 
       {loading && events.length === 0 ? (
-        <div className="text-sec">Loading calendar…</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="skeleton" style={{ height: '500px', borderRadius: 'var(--radius-xl)' }} />
+        </div>
       ) : (
-        <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden', boxShadow: 'var(--shadow-sm)' }}>
-          <FullCalendar
-            plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-            initialView="timeGridWeek"
-            headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' }}
-            selectable timeZone="local" selectMirror dayMaxEvents
-            events={fcEvents}
-            select={handleDateSelect}
-            eventClick={handleEventClick}
-            height="calc(100vh - 220px)"
-          />
+        <div className="glass-card" style={{ padding: '1rem', border: '1px solid var(--glass-border)', boxShadow: 'var(--shadow-xl)', overflow: 'hidden' }}>
+          <div className="calendar-container">
+            <FullCalendar
+              plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+              initialView="timeGridWeek"
+              headerToolbar={{ 
+                left: 'prev,next today', 
+                center: 'title', 
+                right: 'dayGridMonth,timeGridWeek,timeGridDay' 
+              }}
+              selectable 
+              timeZone="local" 
+              selectMirror 
+              dayMaxEvents
+              events={fcEvents}
+              select={handleDateSelect}
+              eventClick={handleEventClick}
+              height="calc(100vh - 240px)"
+              eventColor="var(--color-accent)"
+              eventBackgroundColor="color-mix(in srgb, var(--color-accent) 20%, var(--color-surface))"
+              eventTextColor="var(--color-text-primary)"
+              eventBorderColor="var(--color-accent)"
+            />
+          </div>
         </div>
       )}
 
+      {/* Modal */}
       {isModalOpen && (
         <div className="modal-overlay" onClick={() => setIsModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-semibold">{form.id ? 'Edit Event' : 'New Event'}</h2>
-              <button onClick={() => setIsModal(false)} style={{ background: 'none', border: 'none', fontSize: '1.4rem', cursor: 'pointer', color: 'var(--color-text-tertiary)' }}>✕</button>
-            </div>
-            <form onSubmit={handleSave} className="flex flex-col">
-              <div className="form-group">
-                <label>Title *</label>
-                <input required value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="Event title" autoFocus />
+          <div className="modal" style={{ maxWidth: '520px' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: 36, height: 36, borderRadius: 'var(--radius-sm)', background: 'color-mix(in srgb, var(--color-accent) 12%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-accent)' }}>
+                  <Calendar size={20} />
+                </div>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>{form.id ? 'Edit Event' : 'New Event'}</h2>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer' }} className="mb-4">
-                <input type="checkbox" checked={form.all_day} onChange={e => setForm(p => ({ ...p, all_day: e.target.checked }))} />
-                <span className="text-sm">All day event</span>
+              <button onClick={() => setIsModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-text-tertiary)', display: 'flex' }}><X size={24} /></button>
+            </div>
+            
+            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label>Event Title *</label>
+                <input required value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} placeholder="e.g. Design Strategy Meeting" autoFocus />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer', marginBottom: '1.25rem', padding: '0.75rem', background: 'var(--color-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
+                <div className="toggle-switch">
+                  <input type="checkbox" checked={form.all_day} onChange={e => setForm(p => ({ ...p, all_day: e.target.checked }))} />
+                  <span className="toggle-slider"></span>
+                </div>
+                <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>All Day Event</span>
               </label>
+
               {!form.all_day && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }} className="mb-4">
-                  <div><label>Start *</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+                  <div className="form-group">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Clock size={13} /> Start</label>
                     <input required type="datetime-local" value={form.start_dt} 
-                      min={new Date().toISOString().slice(0, 16)}
+                      min={toLocalISO(new Date())}
                       onChange={e => setForm(p => ({ ...p, start_dt: e.target.value }))} />
                   </div>
-                  <div><label>End *</label>
+                  <div className="form-group">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Clock size={13} /> End</label>
                     <input required type="datetime-local" value={form.end_dt} 
-                      min={form.start_dt || new Date().toISOString().slice(0, 16)}
+                      min={form.start_dt || toLocalISO(new Date())}
                       onChange={e => setForm(p => ({ ...p, end_dt: e.target.value }))} />
                   </div>
                 </div>
               )}
-              <div className="form-group">
-                <label>Location</label>
-                <input value={form.location} onChange={e => setForm(p => ({ ...p, location: e.target.value }))} placeholder="Room, URL, or address…" />
+
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><MapPin size={14} /> Location</label>
+                <input value={form.location} onChange={e => setForm(p => ({ ...p, location: e.target.value }))} placeholder="Meeting link or address…" />
               </div>
-              <div className="form-group">
-                <label>Description</label>
-                <textarea rows={3} value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Agenda, notes…" />
+
+              <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlignLeft size={14} /> Description</label>
+                <textarea rows={3} value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Agenda, notes, or details…" style={{ resize: 'vertical' }} />
               </div>
-              <div className="flex gap-3 mt-4">
-                <button type="submit" className="btn-primary flex-1" disabled={isSaving}>{isSaving ? 'Saving…' : form.id ? 'Save Changes' : 'Create Event'}</button>
-                {form.id && <button type="button" onClick={handleDelete} style={{ padding: '0.65rem 1rem', border: '1px solid var(--color-red)', borderRadius: 'var(--radius-md)', color: 'var(--color-red)', background: 'none', cursor: 'pointer', fontWeight: 600 }}>Delete</button>}
-                <button type="button" className="btn-secondary" onClick={() => setIsModal(false)}>Cancel</button>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
+                <button type="submit" className="btn-primary" style={{ flex: 1, padding: '0.75rem', fontWeight: 700 }} disabled={isSaving}>
+                  {isSaving ? 'Scheduling…' : form.id ? 'Save Changes' : 'Confirm Event'}
+                </button>
+                {form.id && (
+                  <button type="button" onClick={handleDelete} title="Delete Event" style={{ width: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'none', border: '1px solid var(--color-red)', borderRadius: 'var(--radius-md)', color: 'var(--color-red)', cursor: 'pointer' }}>
+                    <Trash2 size={20} />
+                  </button>
+                )}
+                <button type="button" className="btn-secondary" onClick={() => setIsModal(false)} style={{ padding: '0.75rem 1.25rem' }}>Cancel</button>
               </div>
             </form>
           </div>

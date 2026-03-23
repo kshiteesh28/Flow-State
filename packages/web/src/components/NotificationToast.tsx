@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useEventStream } from '../services/sse';
 import { playNudgeSound } from '../services/nudge-sound';
 
@@ -23,11 +23,11 @@ export default function NotificationToast({ position = 'bottom-right', soundEnab
   const timerRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // Listen for silence toggle (Flow State Shield)
-  useState(() => {
+  useEffect(() => {
     const handler = (e: any) => setIsSilenced(!!e.detail);
     window.addEventListener('toggle-silence', handler as any);
     return () => window.removeEventListener('toggle-silence', handler as any);
-  });
+  }, []);
 
   const addToast = (toast: Toast) => {
     if (isSilenced) return;
@@ -50,7 +50,7 @@ export default function NotificationToast({ position = 'bottom-right', soundEnab
     if (type === 'reminder.due') {
       addToast({ id: `r-${payload.reminderId}-${Date.now()}`, kind: 'reminder', title: '⏰ Reminder', message: payload.title });
     }
-    if (type === 'secretary.nudge') {
+    if (type === 'flowstate.nudge' || type === 'secretary.nudge') {
       addToast({
         id: payload.nudgeId ?? `n-${Date.now()}`,
         kind: 'nudge',
@@ -60,7 +60,7 @@ export default function NotificationToast({ position = 'bottom-right', soundEnab
         actions: payload.actions,
       });
     }
-    if (type === 'secretary.success') {
+    if (type === 'flowstate.success' || type === 'secretary.success') {
       addToast({ id: `s-${Date.now()}`, kind: 'nudge', title: '✅ Success', message: payload.message });
     }
   });

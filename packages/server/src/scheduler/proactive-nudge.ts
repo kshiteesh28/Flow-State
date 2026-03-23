@@ -38,7 +38,7 @@ export class ProactiveNudgeEngine {
       const category = this.WELLNESS_ORDER[this.wellnessCategoryIdx];
       this.wellnessCategoryIdx = (this.wellnessCategoryIdx + 1) % this.WELLNESS_ORDER.length;
       
-      eventBus.emit('secretary.nudge', {
+      eventBus.emit('flowstate.nudge', {
         nudgeId: `wellness_${nowMs}`,
         category: 'wellness',
         message: `Time for a wellness break: ${category}`,

@@ -1,18 +1,13 @@
 import { useState, useEffect } from 'react';
+import { Plus, CheckCircle2, Circle, Trash2, Pencil, GripVertical, X, Clock, Scissors, Zap, Calendar, AlignLeft } from 'lucide-react';
 import { api } from '../services/api';
 import type { TimePreference, TaskType, EnergyLevel } from '@secretary/shared';
 
-const PRIORITY_LABELS: Record<number, { label: string; cls: string }> = {
-  1: { label: 'High', cls: 'badge-red' },
-  2: { label: 'Medium', cls: 'badge-orange' },
-  3: { label: 'Low', cls: 'badge-green' },
+const PRIORITY_META: Record<number, { label: string; color: string }> = {
+  1: { label: 'High',   color: 'var(--color-red)' },
+  2: { label: 'Medium', color: 'var(--color-orange)' },
+  3: { label: 'Low',    color: 'var(--color-green)' },
 };
-const ENERGY_COLORS: Record<EnergyLevel, string> = {
-  high: 'var(--color-green)',
-  medium: 'var(--color-orange)',
-  low: 'var(--color-text-tertiary)',
-};
-const TASK_TYPES: TaskType[] = ['deep_work','communication','admin','creative','review','meeting_prep','personal','fitness','mental_health'];
 const ESTIMATE_PRESETS = [15, 30, 60, 120, 240];
 
 interface TaskForm {
@@ -21,286 +16,406 @@ interface TaskForm {
   is_splittable: boolean; due_ts?: number; project?: string; tags_str?: string;
   context?: string; pinned_time?: number; status: 'todo'|'done'|'cancelled';
 }
+const defaultForm: TaskForm = { title: '', priority: 2, time_estimate: 30, energy_level: 'medium', task_type: 'deep_work', time_preference: 'either', is_splittable: false, status: 'todo', tags_str: '' };
 
-const defaultForm: TaskForm = {
-  title: '', priority: 2, time_estimate: 30, energy_level: 'medium',
-  task_type: 'deep_work', time_preference: 'either', is_splittable: false, status: 'todo', tags_str: '',
-};
+function EnergyDot({ level }: { level?: string }) {
+  const colors: Record<string, string> = { high: 'var(--color-red)', medium: 'var(--color-orange)', low: 'var(--color-blue)' };
+  return <span style={{ width: 8, height: 8, borderRadius: '50%', background: colors[level ?? 'medium'] ?? 'var(--color-border)', flexShrink: 0, display: 'inline-block' }} title={`Energy: ${level}`} />;
+}
+
+function Chip({ children }: { children: React.ReactNode }) {
+  return <span style={{ fontSize: '0.7rem', background: 'var(--color-border)', color: 'var(--color-text-secondary)', padding: '0.15rem 0.45rem', borderRadius: 'var(--radius-pill)', fontWeight: 500 }}>{children}</span>;
+}
 
 export default function TasksPage() {
-  const [tasks, setTasks] = useState<any[]>([]);
+  const [tasks, setTasks]         = useState<any[]>([]);
   const [isModalOpen, setIsModal] = useState(false);
-  const [form, setForm] = useState<TaskForm>(defaultForm);
-  const [isSaving, setIsSaving] = useState(false);
+  const [form, setForm]           = useState<TaskForm>(defaultForm);
+  const [isSaving, setIsSaving]   = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [filter, setFilter]       = useState<'all'|'todo'|'done'>('all');
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
-  const loadTasks = async () => {
-    try {
-      const data = await api.get<any[]>('/api/tasks');
-      setTasks(data.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)));
-    } catch (err) { console.error('Failed to load tasks', err); }
+  const load = async () => {
+    try { const d = await api.get<any[]>('/api/tasks'); setTasks(d.sort((a, b) => (a.position ?? 0) - (b.position ?? 0))); }
+    catch (e) { console.error(e); }
   };
-
-  useEffect(() => { loadTasks(); }, []);
+  useEffect(() => { load(); }, []);
 
   const pf = <K extends keyof TaskForm>(k: K, v: TaskForm[K]) => setForm(p => ({ ...p, [k]: v }));
-
   const openCreate = () => { setForm(defaultForm); setIsModal(true); };
-  const openEdit = (task: any) => {
-    setForm({
-      ...defaultForm, ...task,
-      tags_str: Array.isArray(task.tags) ? task.tags.join(', ') : (task.tags ?? ''),
-      due_ts: task.due_ts ?? undefined,
-      pinned_time: task.pinned_time ?? undefined,
-    });
-    setIsModal(true);
-  };
+  const openEdit = (t: any) => { setForm({ ...defaultForm, ...t, tags_str: Array.isArray(t.tags) ? t.tags.join(', ') : (t.tags ?? '') }); setIsModal(true); };
 
   const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.title.trim()) return;
+    e.preventDefault(); if (!form.title.trim()) return;
+    
+    // Prevent past deadlines (with a 60s buffer for picker selection time)
+    if (form.due_ts && form.due_ts < Date.now() - 60000) {
+      window.dispatchEvent(new CustomEvent('flowstate.nudge', { 
+        detail: { message: 'Schedule must be in the future!' } 
+      }));
+      return;
+    }
+
     setIsSaving(true);
     try {
-      const { tags_str, ...baseForm } = form;
-      if (baseForm.due_ts && baseForm.due_ts < Date.now() - 30000 && !form.id) {
-        alert('Cannot create a task with a past due date');
-        setIsSaving(false);
-        return;
-      }
-      const payload = {
-        ...baseForm,
-        tags: tags_str ? tags_str.split(',').map(s => s.trim()).filter(Boolean).join(',') : null,
-      };
-      if (form.id) { await api.put(`/api/tasks/${form.id}`, payload); }
-      else { await api.post('/api/tasks', payload); }
+      const { tags_str, ...base } = form;
+      const payload = { ...base, tags: tags_str ? tags_str.split(',').map(s => s.trim()).filter(Boolean).join(',') : null };
+      if (form.id) await api.put(`/api/tasks/${form.id}`, payload);
+      else await api.post('/api/tasks', payload);
       setIsModal(false);
-      window.dispatchEvent(new CustomEvent('secretary.success', { detail: { message: form.id ? 'Task updated' : 'Task created' } }));
-      loadTasks();
+      window.dispatchEvent(new CustomEvent('flowstate.success', { detail: { message: form.id ? 'Task updated' : 'Task created' } }));
+      load();
+    } catch (err: any) { alert(`Save failed: ${err.message}`); }
+    finally { setIsSaving(false); }
+  };
+
+  const confirmDelete = (id: string) => {
+    setDeleteConfirmId(id);
+    hapticFeedback('medium');
+  };
+
+  const performDelete = async () => {
+    if (!deleteConfirmId) return;
+    try {
+      await api.delete(`/api/tasks/${deleteConfirmId}`);
+      window.dispatchEvent(new CustomEvent('flowstate.success', { detail: { message: 'Task deleted permanently' } }));
+      load();
     } catch (err: any) {
-      alert(`Save failed: ${err.message}`);
-    } finally { setIsSaving(false); }
+      alert(`Delete failed: ${err.message}`);
+    } finally {
+      setDeleteConfirmId(null);
+    }
   };
-
-  const deleteTask = async (id: string) => {
-    if (!confirm('Delete this task?')) return;
-    await api.delete(`/api/tasks/${id}`); loadTasks();
-  };
-
-  const toggleDone = async (task: any) => {
-    const ns = task.status === 'done' ? 'todo' : 'done';
-    await api.put(`/api/tasks/${task.id}`, { ...task, status: ns, progress: ns === 'done' ? 100 : 0 });
-    loadTasks();
-  };
-
-  // Drag and drop
+  const toggleDone  = async (t: any) => { const ns = t.status === 'done' ? 'todo' : 'done'; await api.put(`/api/tasks/${t.id}`, { ...t, status: ns, progress: ns === 'done' ? 100 : 0 }); load(); };
   const onDragStart = (e: React.DragEvent, id: string) => { setDraggedId(id); e.dataTransfer.setData('text/plain', id); };
-  const onDragOver = (e: React.DragEvent) => e.preventDefault();
-  const onDrop = async (e: React.DragEvent, targetId: string) => {
-    e.preventDefault();
-    const srcId = e.dataTransfer.getData('text/plain');
+  const onDrop      = async (e: React.DragEvent, targetId: string) => {
+    e.preventDefault(); const srcId = e.dataTransfer.getData('text/plain');
     if (srcId === targetId) return;
     const todo = tasks.filter(t => t.status === 'todo');
-    const src = todo.findIndex(t => t.id === srcId);
-    const dst = todo.findIndex(t => t.id === targetId);
+    const src = todo.findIndex(t => t.id === srcId), dst = todo.findIndex(t => t.id === targetId);
     if (src < 0 || dst < 0) return;
-    const reordered = [...todo];
-    const [item] = reordered.splice(src, 1);
-    reordered.splice(dst, 0, item);
+    const reordered = [...todo]; const [item] = reordered.splice(src, 1); reordered.splice(dst, 0, item);
     setTasks([...reordered, ...tasks.filter(t => t.status !== 'todo')]);
-    try { await api.put('/api/tasks/reorder', { ordered_ids: reordered.map(t => t.id) }); }
-    catch { loadTasks(); }
+    try { await api.put('/api/tasks/reorder', { ordered_ids: reordered.map(t => t.id) }); } catch { load(); }
     setDraggedId(null);
   };
 
   const todo = tasks.filter(t => t.status === 'todo');
   const done = tasks.filter(t => t.status === 'done');
+  const shown = filter === 'todo' ? todo : filter === 'done' ? done : tasks;
 
   return (
-    <div className="fade-in" style={{ margin: '0 auto' }}>
-      <div className="flex items-center justify-between mb-8">
+    <div className="fade-in">
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
-          <h1 className="text-4xl font-bold tracking-tight">Tasks</h1>
-          <p className="text-sec mt-1 text-sm">{todo.length} remaining · {done.length} completed</p>
+          <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 800, letterSpacing: '-0.03em' }}>Tasks</h1>
+          <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', marginTop: '0.2rem' }}>
+            {todo.length} pending · {done.length} completed
+          </p>
         </div>
-        <button className="btn-primary" onClick={openCreate}>+ New Task</button>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          {(['all','todo','done'] as const).map(f => (
+            <button key={f} onClick={() => setFilter(f)} style={{ padding: '0.4rem 0.85rem', borderRadius: 'var(--radius-pill)', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', border: '1px solid var(--color-border)', background: filter === f ? 'var(--color-accent)' : 'transparent', color: filter === f ? 'white' : 'var(--color-text-secondary)', fontFamily: 'inherit', transition: 'all 0.15s', minHeight: '36px' }}>
+              {f.charAt(0).toUpperCase() + f.slice(1)}
+            </button>
+          ))}
+          <button className="btn-primary" onClick={openCreate} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0.5rem 1rem', fontSize: '0.875rem' }}>
+            <Plus size={16} /> New Task
+          </button>
+        </div>
       </div>
 
-      <section className="mb-8">
-        <h2 className="text-sm font-semibold text-tertiary uppercase tracking-wider mb-4">To Do</h2>
-        {todo.length === 0 ? (
-          <div style={{ padding: '3rem', textAlign: 'center', border: '2px dashed var(--color-border)', borderRadius: 'var(--radius-lg)', color: 'var(--color-text-tertiary)' }}>
-            No tasks yet — click <strong>+ New Task</strong> to get started.
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {todo.map(task => (
-              <TaskRow key={task.id} task={task} dragging={draggedId === task.id}
-                onDragStart={e => onDragStart(e, task.id)} onDragOver={onDragOver} onDrop={e => onDrop(e, task.id)}
-                onEdit={() => openEdit(task)} onToggle={() => toggleDone(task)} onDelete={() => deleteTask(task.id)}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {done.length > 0 && (
-        <section style={{ opacity: 0.65 }}>
-          <h2 className="text-sm font-semibold text-tertiary uppercase tracking-wider mb-4">Completed ({done.length})</h2>
-          <div className="flex flex-col gap-2">
-            {done.map(task => (
-              <TaskRow key={task.id} task={task} onToggle={() => toggleDone(task)} onDelete={() => deleteTask(task.id)} />
-            ))}
-          </div>
-        </section>
+      {/* Task list */}
+      {shown.length === 0 ? (
+        <div className="glass-card" style={{ padding: '4rem 2rem', textAlign: 'center', border: '2px dashed var(--color-border)' }}>
+          <CheckCircle2 size={40} color="var(--color-text-tertiary)" style={{ margin: '0 auto 1rem' }} />
+          <p style={{ color: 'var(--color-text-secondary)', marginBottom: '0.5rem', fontWeight: 500 }}>
+            {filter === 'done' ? 'No completed tasks yet.' : 'No tasks — you\'re all clear!'}
+          </p>
+          {filter !== 'done' && (
+            <button className="btn-primary" onClick={openCreate} style={{ marginTop: '1rem', fontSize: '0.85rem', padding: '0.5rem 1rem' }}>
+              <Plus size={14} /> Add your first task
+            </button>
+          )}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          {shown.map(task => {
+            const pm = PRIORITY_META[task.priority ?? 2] ?? PRIORITY_META[2];
+            const isDone = task.status === 'done';
+            const isActive = !isDone && (task.progress ?? 0) > 0;
+            return (
+              <div
+                key={task.id}
+                draggable={!isDone}
+                onDragStart={e => onDragStart(e, task.id)}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => onDrop(e, task.id)}
+                className={isActive ? 'glass-card glass-card--active' : 'glass-card'}
+                style={{ padding: '1rem 1.1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', opacity: draggedId === task.id ? 0.4 : isDone ? 0.6 : 1, cursor: isDone ? 'default' : 'grab', transition: 'opacity 0.15s' }}
+              >
+                {!isDone && <GripVertical size={16} color="var(--color-text-tertiary)" style={{ flexShrink: 0 }} />}
+                <button onClick={() => toggleDone(task)} style={{ background: 'none', border: 'none', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', color: isDone ? 'var(--color-green)' : 'var(--color-text-tertiary)', padding: '4px', minHeight: '32px', minWidth: '32px', justifyContent: 'center' }}>
+                  {isDone ? <CheckCircle2 size={20} /> : <Circle size={20} />}
+                </button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                    <span style={{ fontWeight: 600, fontSize: '0.9rem', textDecoration: isDone ? 'line-through' : 'none', color: isDone ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)' }}>{task.title}</span>
+                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: pm.color, background: `color-mix(in srgb, ${pm.color} 12%, transparent)`, padding: '0.1rem 0.4rem', borderRadius: 'var(--radius-pill)', border: `1px solid color-mix(in srgb, ${pm.color} 20%, transparent)` }}>{pm.label}</span>
+                    <EnergyDot level={task.energy_level} />
+                    {isActive && <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--color-accent)' }}>⚡ Active</span>}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {task.task_type && <Chip>{task.task_type.replace(/_/g, ' ')}</Chip>}
+                    {task.time_estimate && <Chip><Clock size={10} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />{task.time_estimate >= 60 ? `${task.time_estimate/60}h` : `${task.time_estimate}m`}</Chip>}
+                    {task.project && <span style={{ fontSize: '0.72rem', color: 'var(--color-accent)', fontWeight: 600 }}>#{task.project}</span>}
+                    {task.due_ts && <span style={{ fontSize: '0.72rem', color: task.due_ts < Date.now() ? 'var(--color-red)' : 'var(--color-text-tertiary)' }}>due {new Date(task.due_ts).toLocaleDateString()}</span>}
+                    {task.is_splittable && <Chip><Scissors size={9} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '2px' }} />splittable</Chip>}
+                  </div>
+                  {(task.progress ?? 0) > 0 && (
+                    <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <div className="progress-bar" style={{ flex: 1, maxWidth: '180px' }}><div className="progress-bar-fill" style={{ width: `${task.progress}%` }} /></div>
+                      <span style={{ fontSize: '0.68rem', color: 'var(--color-text-tertiary)' }}>{task.progress}%</span>
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                  <button onClick={() => openEdit(task)} title="Edit" style={{ background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', cursor: 'pointer', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', transition: 'all 0.15s' }}>
+                    <Pencil size={13} />
+                  </button>
+                  <button onClick={() => confirmDelete(task.id)} title="Delete" style={{ background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', cursor: 'pointer', color: 'var(--color-red)', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', transition: 'all 0.15s' }}>
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
+      {/* Modal */}
       {isModalOpen && (
         <div className="modal-overlay" onClick={() => setIsModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-semibold">{form.id ? 'Edit Task' : 'New Task'}</h2>
-              <button onClick={() => setIsModal(false)} style={{ background: 'none', border: 'none', fontSize: '1.4rem', cursor: 'pointer', color: 'var(--color-text-tertiary)' }}>✕</button>
+          <div className="modal" style={{ maxWidth: '480px', padding: '1.75rem' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'var(--color-accent-soft)', color: 'var(--color-accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                   {form.id ? <Pencil size={20} /> : <Plus size={20} />}
+                </div>
+                <h2 style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '-0.02em' }}>{form.id ? 'Refine Task' : 'New Priority'}</h2>
+              </div>
+              <button 
+                onClick={() => setIsModal(false)} 
+                style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', cursor: 'pointer', color: 'var(--color-text-secondary)', display: 'flex', padding: '8px', borderRadius: '10px' }}
+              >
+                <X size={18} />
+              </button>
             </div>
-            <form onSubmit={handleSave} className="flex flex-col">
-              <div className="form-group">
-                <label>Title *</label>
-                <input required value={form.title} onChange={e => pf('title', e.target.value)} placeholder="What needs to be done?" autoFocus />
-              </div>
-              
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }} className="mb-4">
-                <div>
-                  <label>Priority</label>
-                  <select value={form.priority} onChange={e => pf('priority', +e.target.value as 1|2|3)}>
-                    <option value={1}>⚡ High</option><option value={2}>· Medium</option><option value={3}>↓ Low</option>
-                  </select>
-                </div>
-                <div>
-                  <label>Energy Level</label>
-                  <select value={form.energy_level} onChange={e => pf('energy_level', e.target.value as EnergyLevel)}>
-                    <option value="high">🔥 High</option><option value="medium">⚡ Medium</option><option value="low">🌙 Low</option>
-                  </select>
-                </div>
-              </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }} className="mb-4">
-                <div>
-                  <label>Task Type</label>
-                  <select value={form.task_type} onChange={e => pf('task_type', e.target.value as TaskType)}>
-                    {TASK_TYPES.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label>Time Preference</label>
-                  <select value={form.time_preference} onChange={e => pf('time_preference', e.target.value as TimePreference)}>
-                    <option value="morning">🌅 Morning</option><option value="evening">🌆 Evening</option><option value="either">🔄 Either</option>
-                  </select>
-                </div>
-              </div>
-
+            <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               <div className="form-group">
-                <label>Time Estimate</label>
-                <div className="flex gap-2 mb-2" style={{ flexWrap: 'wrap' }}>
+                <label>Objective *</label>
+                <input required value={form.title} onChange={e => pf('title', e.target.value)} placeholder="e.g. Finish performance report" autoFocus />
+              </div>
+              <div className="form-group" style={{ marginBottom: '0.25rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Clock size={13} /> Active Working Time (Budget)</label>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginTop: '0.6rem' }}>
                   {ESTIMATE_PRESETS.map(p => (
-                    <button key={p} type="button" onClick={() => pf('time_estimate', p)}
-                      style={{ padding: '0.3rem 0.7rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', cursor: 'pointer', border: '1px solid var(--color-border-strong)', background: form.time_estimate === p ? 'var(--color-accent)' : 'transparent', color: form.time_estimate === p ? 'white' : 'inherit', transition: 'all 0.15s' }}>
+                    <button key={p} type="button" onClick={() => pf('time_estimate', p)} style={{ flex: 1, minWidth: '60px', padding: '0.45rem 0.5rem', borderRadius: '12px', fontSize: '0.72rem', fontWeight: 700, border: '1px solid var(--color-border)', background: form.time_estimate === p ? 'var(--color-accent)' : 'var(--color-surface)', color: form.time_estimate === p ? 'white' : 'var(--color-text-secondary)', transition: 'all 0.2s' }}>
                       {p >= 60 ? `${p / 60}h` : `${p}m`}
                     </button>
                   ))}
+                  <button 
+                    type="button" 
+                    onClick={() => pf('time_estimate', 45)} // Set a generic custom start
+                    style={{ flex: 1, minWidth: '60px', padding: '0.45rem 0.5rem', borderRadius: '12px', fontSize: '0.72rem', fontWeight: 700, border: '1px solid var(--color-border)', background: !ESTIMATE_PRESETS.includes(form.time_estimate) ? 'var(--color-accent)' : 'var(--color-surface)', color: !ESTIMATE_PRESETS.includes(form.time_estimate) ? 'white' : 'var(--color-text-secondary)', transition: 'all 0.2s' }}
+                  >
+                    Custom...
+                  </button>
                 </div>
-                <input type="number" min={1} max={480} value={form.time_estimate} onChange={e => pf('time_estimate', +e.target.value)} />
+                {!ESTIMATE_PRESETS.includes(form.time_estimate) && (
+                  <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '8px' }} className="fade-in">
+                    <input 
+                      type="number" 
+                      min={1} 
+                      max={480} 
+                      value={form.time_estimate} 
+                      onChange={e => pf('time_estimate', +e.target.value)}
+                      style={{ height: '36px', width: '80px', textAlign: 'center' }}
+                    />
+                    <span style={{ fontSize: '0.8rem', color: 'var(--color-text-tertiary)' }}>minutes total</span>
+                  </div>
+                )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }} className="mb-4">
-                <div>
-                  <label>Due Date</label>
-                  <input type="datetime-local" value={form.due_ts ? new Date(form.due_ts).toISOString().slice(0, 16) : ''}
-                    min={new Date().toISOString().slice(0, 16)}
-                    onChange={e => pf('due_ts', e.target.value ? new Date(e.target.value).getTime() : undefined)} />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="form-group">
+                   <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><EnergyDot level={form.energy_level} /> Energy Band</label>
+                   <select value={form.energy_level} onChange={e => pf('energy_level', e.target.value as EnergyLevel)}>
+                    <option value="high">High Velocity</option>
+                    <option value="medium">Sustained</option>
+                    <option value="low">Low Energy</option>
+                  </select>
                 </div>
-                <div>
-                  <label>Project</label>
-                  <input value={form.project ?? ''} onChange={e => pf('project', e.target.value)} placeholder="Project name" />
+                <div className="form-group">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Zap size={13} /> Priority</label>
+                  <select value={form.priority} onChange={e => pf('priority', +e.target.value as 1|2|3)}>
+                    <option value={1}>High Intensity</option>
+                    <option value={2}>Standard</option>
+                    <option value={3}>Low Priority</option>
+                  </select>
                 </div>
               </div>
 
               <div className="form-group">
-                <label>Pinned Time <span className="text-tertiary">(Specific time to start this task)</span></label>
-                <input type="time"
-                  value={form.pinned_time != null ? `${String(Math.floor(form.pinned_time / 60)).padStart(2, '0')}:${String(form.pinned_time % 60).padStart(2, '0')}` : ''}
-                  onChange={e => {
-                    const val = e.target.value;
-                    if (!val) { pf('pinned_time', undefined); return; }
-                    const [h, m] = val.split(':').map(Number);
-                    pf('pinned_time', h * 60 + m);
-                  }}
-                  style={{ width: '100%' }}
-                />
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.9rem' }}><Calendar size={13} /> Target Deadline</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  {/* Modern Date Selection Row */}
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                     {[
+                       { label: 'Today',     isMatch: (ts?: number) => ts && new Date(ts).toDateString() === new Date().toDateString(), offset: 0 },
+                       { label: 'Tomorrow',  isMatch: (ts?: number) => ts && new Date(ts).toDateString() === new Date(Date.now() + 86400000).toDateString(), offset: 1 },
+                     ].map(p => {
+                       const isActive = p.isMatch(form.due_ts);
+                       return (
+                         <button key={p.label} type="button" onClick={() => {
+                            const d = new Date(form.due_ts || Date.now());
+                            const target = new Date();
+                            target.setDate(target.getDate() + p.offset);
+                            d.setFullYear(target.getFullYear(), target.getMonth(), target.getDate());
+                            pf('due_ts', d.getTime());
+                         }} style={{ padding: '0.45rem 1rem', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700, border: '1px solid var(--color-border)', background: isActive ? 'var(--color-accent)' : 'var(--color-surface)', color: isActive ? 'white' : 'var(--color-text-secondary)', transition: 'all 0.2s', flex: 1 }}>
+                           {p.label}
+                         </button>
+                       );
+                     })}
+                     <div 
+                        style={{ position: 'relative', flex: 1, cursor: 'pointer' }}
+                        onClick={(e) => {
+                          const input = e.currentTarget.querySelector('input');
+                          if (input && (input as any).showPicker) (input as any).showPicker();
+                        }}
+                      >
+                        <button type="button" style={{ pointerEvents: 'none', width: '100%', padding: '0.45rem 0.5rem', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700, border: '1px solid var(--color-border)', background: form.due_ts && !new Date(form.due_ts).toDateString().includes(new Date().toDateString()) && !new Date(form.due_ts).toDateString().includes(new Date(Date.now() + 86400000).toDateString()) ? 'var(--color-accent-soft)' : 'var(--color-surface)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                           <Calendar size={12} color="currentColor" /> {form.due_ts ? new Date(form.due_ts).toLocaleDateString([], { month: 'short', day: 'numeric' }) : 'Pick...'}
+                        </button>
+                        <input type="date" value={form.due_ts ? new Date(form.due_ts).toLocaleDateString('en-CA') : ''} 
+                          min={new Date().toLocaleDateString('en-CA')}
+                          onChange={e => {
+                             if (!e.target.value) return;
+                             const [y,m,d] = e.target.value.split('-').map(Number);
+                             const cur = new Date(form.due_ts || Date.now());
+                             cur.setFullYear(y, m-1, d);
+                             pf('due_ts', cur.getTime());
+                          }}
+                          style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: '1px', height: '1px' }} 
+                        />
+                      </div>
+                  </div>
+
+                  {/* Modern Time selection (New Time Bucket system) */}
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    {[
+                      { label: 'Morning', h: 9,  icon: '☀️' },
+                      { label: 'Afternoon', h: 14, icon: '🌥️' },
+                      { label: 'End of Day', h: 23, icon: '🌙' },
+                    ].map(t => {
+                      const isActive = form.due_ts && new Date(form.due_ts).getHours() === t.h;
+                      return (
+                        <button key={t.label} type="button" onClick={() => {
+                          const d = new Date(form.due_ts || Date.now());
+                          d.setHours(t.h, 0, 0, 0);
+                          pf('due_ts', d.getTime());
+                        }} style={{ flex: 1, minWidth: '94px', padding: '0.6rem 0.5rem', borderRadius: '14px', background: isActive ? 'var(--color-accent)' : 'var(--color-bg)', border: '1px solid var(--glass-border)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', transition: 'all 0.2s' }}>
+                          <span style={{ fontSize: '1.2rem' }}>{t.icon}</span>
+                          <span style={{ fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', color: isActive ? 'white' : 'var(--color-text-tertiary)' }}>{t.label}</span>
+                        </button>
+                      );
+                    })}
+                    <div 
+                        style={{ position: 'relative', flex: 1, minWidth: '94px', cursor: 'pointer' }}
+                        onClick={(e) => {
+                          const input = e.currentTarget.querySelector('input');
+                          if (input && (input as any).showPicker) (input as any).showPicker();
+                        }}
+                     >
+                        <button type="button" style={{ pointerEvents: 'none', width: '100%', height: '100%', borderRadius: '14px', background: !form.due_ts || [9,14,23].includes(new Date(form.due_ts).getHours()) ? 'var(--color-bg)' : 'var(--color-accent-soft)', border: '1px dashed var(--color-border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                           <Clock size={16} color="var(--color-text-tertiary)" />
+                           <span style={{ fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--color-text-tertiary)' }}>Custom</span>
+                        </button>
+                        <input type="time" value={form.due_ts ? new Date(form.due_ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : ''} 
+                           onChange={e => {
+                              if (!e.target.value) return;
+                              const [h, m] = e.target.value.split(':').map(Number);
+                              const d = new Date(form.due_ts || Date.now());
+                              d.setHours(h, m, 0, 0);
+                              pf('due_ts', d.getTime());
+                           }}
+                           style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: '1px', height: '1px' }}
+                         />
+                     </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="form-group">
-                <label>Tags (comma-separated)</label>
-                <input value={form.tags_str ?? ''} onChange={e => pf('tags_str', e.target.value)} placeholder="design, urgent" />
-              </div>
-
-              <div className="form-group">
-                <label>Context / Notes</label>
-                <textarea rows={2} value={form.context ?? ''} onChange={e => pf('context', e.target.value)} placeholder="Additional context..." style={{ resize: 'vertical' }} />
-              </div>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer' }} className="mb-6">
-                <input type="checkbox" checked={form.is_splittable} onChange={e => pf('is_splittable', e.target.checked)} style={{ width: '1.1rem', height: '1.1rem' }} />
-                <span className="text-sm font-medium">Is Splittable <span className="text-tertiary">(can be split into multiple blocks)</span></span>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', cursor: 'pointer', padding: '0.85rem', background: 'var(--color-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', transition: 'all 0.2s' }}>
+                <div className="toggle-switch">
+                  <input type="checkbox" checked={form.is_splittable} onChange={e => pf('is_splittable', e.target.checked)} />
+                  <span className="toggle-slider"></span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>Splittable Block</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}>Allow splitting this task into multiple sessions</span>
+                </div>
               </label>
 
-              <div className="flex gap-3 mt-auto">
-                <button type="submit" className="btn-primary flex-1" disabled={isSaving}>{isSaving ? 'Saving…' : form.id ? 'Save Changes' : 'Create Task'}</button>
-                <button type="button" className="btn-secondary" onClick={() => setIsModal(false)}>Cancel</button>
+              <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><AlignLeft size={13} /> Contextual Notes</label>
+                <textarea rows={2} value={form.context ?? ''} onChange={e => pf('context', e.target.value)} placeholder="Links, background info, or sub-tasks..." style={{ resize: 'vertical' }} />
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.85rem', marginTop: '0.5rem' }}>
+                <button type="submit" className="btn-primary" style={{ flex: 1, padding: '0.85rem', fontWeight: 700 }} disabled={isSaving}>
+                  {isSaving ? 'Processing…' : form.id ? 'Update Task' : 'Add to Stack'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => setIsModal(false)} style={{ padding: '0.85rem 1.25rem' }}>Cancel</button>
               </div>
             </form>
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function TaskRow({ task, dragging, onDragStart, onDragOver, onDrop, onEdit, onToggle, onDelete }: {
-  task: any; dragging?: boolean;
-  onDragStart?: (e: React.DragEvent) => void; onDragOver?: (e: React.DragEvent) => void; onDrop?: (e: React.DragEvent) => void;
-  onEdit?: () => void; onToggle?: () => void; onDelete?: () => void;
-}) {
-  const priority = PRIORITY_LABELS[task.priority ?? 2] ?? PRIORITY_LABELS[2];
-  const done = task.status === 'done';
-  return (
-    <div draggable={!!onDragStart} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.9rem 1.1rem', background: 'var(--color-surface)', borderRadius: 'var(--radius-md)', border: `1px solid ${dragging ? 'var(--color-accent)' : 'var(--color-border)'}`, boxShadow: dragging ? 'none' : 'var(--shadow-sm)', opacity: dragging ? 0.4 : 1, cursor: onDragStart ? 'grab' : 'default', transition: 'all 0.15s' }}>
-      {onDragStart && <span style={{ color: 'var(--color-text-tertiary)', cursor: 'grab', fontSize: '1rem', userSelect: 'none' }}>⠿</span>}
-      <input type="checkbox" checked={done} onChange={onToggle} style={{ width: '1.1rem', height: '1.1rem', flexShrink: 0, accentColor: 'var(--color-accent)', cursor: 'pointer' }} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.3rem' }}>
-          <span style={{ fontWeight: 600, fontSize: '0.95rem', textDecoration: done ? 'line-through' : 'none', color: done ? 'var(--color-text-tertiary)' : 'var(--color-text-primary)' }}>{task.title}</span>
-          <span className={priority.cls}>{priority.label}</span>
-          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: ENERGY_COLORS[task.energy_level as EnergyLevel] ?? 'var(--color-text-tertiary)', flexShrink: 0 }} title={`Energy: ${task.energy_level}`} />
-        </div>
-        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          {task.task_type && <span style={{ fontSize: '0.73rem', background: 'var(--color-border)', padding: '0.1rem 0.45rem', borderRadius: 'var(--radius-sm)', color: 'var(--color-text-secondary)' }}>{task.task_type.replace(/_/g, ' ')}</span>}
-          {task.time_estimate && <span style={{ fontSize: '0.73rem', background: 'var(--color-border)', padding: '0.1rem 0.45rem', borderRadius: 'var(--radius-sm)', color: 'var(--color-text-secondary)' }}>{task.time_estimate >= 60 ? `${task.time_estimate/60}h` : `${task.time_estimate}m`}</span>}
-          {task.time_preference && task.time_preference !== 'either' && <span style={{ fontSize: '0.73rem' }}>{task.time_preference === 'morning' ? '🌅' : '🌆'}</span>}
-          {task.project && <span style={{ fontSize: '0.73rem', color: 'var(--color-accent)', fontWeight: 500 }}>#{task.project}</span>}
-          {task.due_ts && <span style={{ fontSize: '0.73rem', color: 'var(--color-text-tertiary)' }}>due {new Date(task.due_ts).toLocaleDateString()}</span>}
-          {task.pinned_time != null && <span style={{ fontSize: '0.73rem', color: 'var(--color-purple)', fontWeight: 500 }}>📌 {String(Math.floor(task.pinned_time / 60)).padStart(2,'0')}:{String(task.pinned_time % 60).padStart(2,'0')}</span>}
-        </div>
-        {task.is_splittable && (task.progress ?? 0) > 0 && (
-          <div style={{ marginTop: '0.5rem', maxWidth: '200px' }}>
-            <div className="progress-bar"><div className="progress-bar-fill" style={{ width: `${task.progress}%` }} /></div>
-            <span style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)' }}>{task.progress}%</span>
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId && (
+        <div className="modal-overlay" onClick={() => setDeleteConfirmId(null)}>
+          <div className="modal glass-card" style={{ maxWidth: '340px', padding: '2rem', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+            <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'color-mix(in srgb, var(--color-red) 12%, transparent)', color: 'var(--color-red)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem' }}>
+              <Trash2 size={24} />
+            </div>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '0.5rem' }}>Erase Task?</h3>
+            <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '1.75rem', lineHeight: 1.5 }}>
+              This will permanently remove the task from your stack. This action cannot be undone.
+            </p>
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              <button 
+                className="btn-primary" 
+                onClick={performDelete}
+                style={{ flex: 1, background: 'var(--color-red)', borderColor: 'var(--color-red)', padding: '0.75rem' }}
+              >
+                Delete
+              </button>
+              <button 
+                className="btn-secondary" 
+                onClick={() => setDeleteConfirmId(null)}
+                style={{ flex: 1, padding: '0.75rem' }}
+              >
+                Keep
+              </button>
+            </div>
           </div>
-        )}
-      </div>
-      <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
-        {onEdit && <button onClick={onEdit} title="Edit" style={{ padding: '0.35rem 0.5rem', background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.85rem', lineHeight: 1 }}>✎</button>}
-        {onDelete && <button onClick={onDelete} title="Delete" style={{ padding: '0.35rem 0.5rem', background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.85rem', color: 'var(--color-red)', lineHeight: 1 }}>✕</button>}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

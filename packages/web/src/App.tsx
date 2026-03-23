@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard, Calendar, CheckSquare, Bell,
+  StickyNote, Coffee, Settings, MessageCircle, X, Zap
+} from 'lucide-react';
+
 import { bootstrap, getAuthToken, api } from './services/api';
 import { useEventStream } from './services/sse';
 import { useTheme } from './services/theme';
 import { requestNotificationPermission, showProactiveNotification, bringToFront } from './services/popups';
+import { initCapacitor, updateStatusBarTheme } from './services/capacitor';
 
 import BriefPage from './pages/BriefPage';
 import TasksPage from './pages/TasksPage';
@@ -16,20 +22,75 @@ import { SettingsPage } from './pages/SettingsPage';
 import ChatPanel from './components/ChatPanel';
 import NotificationToast from './components/NotificationToast';
 import BackgroundVoiceIndicator from './components/BackgroundVoiceIndicator';
+import { NetworkStatus } from './components/NetworkStatus';
 
-function Nav() {
+const NAV_ITEMS = [
+  { to: '/',          label: 'Brief',     Icon: LayoutDashboard },
+  { to: '/calendar',  label: 'Calendar',  Icon: Calendar        },
+  { to: '/tasks',     label: 'Tasks',     Icon: CheckSquare     },
+  { to: '/reminders', label: 'Reminders', Icon: Bell            },
+  { to: '/notes',     label: 'Notes',     Icon: StickyNote      },
+  { to: '/downtime',  label: 'Downtime',  Icon: Coffee          },
+  { to: '/settings',  label: 'Settings',  Icon: Settings        },
+];
+
+// Primary tabs shown in mobile bottom bar (the rest go to "more")
+const PRIMARY_TAB_ITEMS = NAV_ITEMS.slice(0, 5);
+
+function Sidebar() {
   const loc = useLocation();
-  const isActive = (path: string) => loc.pathname === path ? 'nav-link active' : 'nav-link';
+  const isActive = (to: string) => loc.pathname === to;
+
   return (
-    <nav className="nav">
-      <a className="skip-link" href="#main-content">Skip to main content</a>
-      <Link className={isActive('/')} to="/">Brief</Link>
-      <Link className={isActive('/calendar')} to="/calendar">Calendar</Link>
-      <Link className={isActive('/tasks')} to="/tasks">Tasks</Link>
-      <Link className={isActive('/reminders')} to="/reminders">Reminders</Link>
-      <Link className={isActive('/notes')} to="/notes">Notes</Link>
-      <Link className={isActive('/downtime')} to="/downtime">Downtime</Link>
-      <Link className={isActive('/settings')} to="/settings">Settings</Link>
+    <aside className="sidebar" aria-label="Main navigation">
+      {/* Logo */}
+      <div className="sidebar-logo">
+        <Zap size={28} color="var(--color-accent)" strokeWidth={2.5} />
+      </div>
+
+      {/* Nav links */}
+      {NAV_ITEMS.map(({ to, label, Icon }) => (
+        <Link
+          key={to}
+          to={to}
+          className={`sidebar-link${isActive(to) ? ' active' : ''}`}
+          title={label}
+          aria-current={isActive(to) ? 'page' : undefined}
+        >
+          <Icon size={20} className="sidebar-link-icon" strokeWidth={isActive(to) ? 2.5 : 2} />
+          <span className="sidebar-link-label">{label}</span>
+        </Link>
+      ))}
+    </aside>
+  );
+}
+
+function BottomTabs() {
+  const loc = useLocation();
+  const isActive = (to: string) => loc.pathname === to;
+
+  return (
+    <nav className="bottom-tabs" aria-label="Main navigation">
+      {PRIMARY_TAB_ITEMS.map(({ to, label, Icon }) => (
+        <Link
+          key={to}
+          to={to}
+          className={`bottom-tab-link${isActive(to) ? ' active' : ''}`}
+          aria-current={isActive(to) ? 'page' : undefined}
+        >
+          <Icon size={22} strokeWidth={isActive(to) ? 2.5 : 2} />
+          {label}
+        </Link>
+      ))}
+      {/* More button for Settings + Downtime */}
+      <Link
+        to="/settings"
+        className={`bottom-tab-link${(isActive('/settings') || isActive('/downtime')) ? ' active' : ''}`}
+        aria-label="More"
+      >
+        <Settings size={22} strokeWidth={isActive('/settings') ? 2.5 : 2} />
+        More
+      </Link>
     </nav>
   );
 }
@@ -40,41 +101,49 @@ function AppContent() {
   const [chatOpen, setChatOpen] = useState(false);
   const [nudgeBadge, setNudgeBadge] = useState(0);
   const [nudgeConfig, setNudgeConfig] = useState<any>({});
-  const [bgVoiceListening] = useState(false); // Set true when alwaysOn is enabled
+  const [bgVoiceListening] = useState(false);
 
-  // Load config for nudge appearance
   useEffect(() => {
     api.get<any>('/api/config').then(cfg => {
       if (cfg?.nudgeAppearance) setNudgeConfig(cfg.nudgeAppearance);
-      if (cfg?.theme) setTheme(cfg.theme);
-    }).catch(() => {});
+      if (cfg?.theme) {
+        setTheme(cfg.theme);
+        // Phase 7: init Capacitor with current theme so status bar is correctly colored
+        initCapacitor(cfg.theme);
+      } else {
+        initCapacitor('light');
+      }
+    }).catch(() => { initCapacitor('light'); });
   }, []);
 
-  // SSE handlers
+
+
   useEventStream((type, payload: any) => {
     if (type === 'config.changed') {
       api.get<any>('/api/config').then(cfg => {
-        if (cfg?.theme) setTheme(cfg.theme);
+        if (cfg?.theme) {
+          setTheme(cfg.theme);
+          updateStatusBarTheme(cfg.theme);
+        }
         if (cfg?.nudgeAppearance) setNudgeConfig(cfg.nudgeAppearance);
       }).catch(() => {});
     }
-    if (type === 'secretary.nudge' && !chatOpen) {
+    if ((type === 'flowstate.nudge' || type === 'secretary.nudge') && !chatOpen) {
       setNudgeBadge(n => n + 1);
     }
     if (type === 'brief.ready') {
       requestNotificationPermission().then(perm => {
-        if (perm === 'granted') { showProactiveNotification('📋 Daily Brief Ready', `Your brief for ${payload.date} is ready!`); bringToFront(); }
+        if (perm === 'granted') { showProactiveNotification('Daily Brief Ready', `Your brief for ${payload.date} is ready!`); bringToFront(); }
       });
     }
     if (type === 'meeting.approaching') {
       requestNotificationPermission().then(perm => {
         const mins = Math.round(payload.startsInMs / 60000);
-        if (perm === 'granted') showProactiveNotification(`📅 ${payload.title}`, `Starts in ${mins} minute${mins !== 1 ? 's' : ''}`);
+        if (perm === 'granted') showProactiveNotification(payload.title, `Starts in ${mins} minute${mins !== 1 ? 's' : ''}`);
       });
     }
   });
 
-  // Keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -89,32 +158,52 @@ function AppContent() {
     return () => document.removeEventListener('keydown', handler);
   }, [navigate]);
 
-  // Listen for chat-command events from toasts
   useEffect(() => {
     const handler = (_e: CustomEvent) => { setChatOpen(true); };
     window.addEventListener('chat-command', handler as EventListener);
     return () => window.removeEventListener('chat-command', handler as EventListener);
   }, []);
 
+  const loc = useLocation();
+
   return (
-    <>
-      <Nav />
-      <main id="main-content" className="main-content" tabIndex={-1}>
-        <Routes>
-          <Route path="/" element={<BriefPage />} />
-          <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/tasks" element={<TasksPage />} />
-          <Route path="/reminders" element={<RemindersPage />} />
-          <Route path="/notes" element={<NotesPage />} />
-          <Route path="/downtime" element={<DowntimePage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-        </Routes>
+    <div className="app-layout">
+      {/* Collapsible sidebar — desktop & tablet */}
+      <Sidebar />
+
+      {/* Main content area */}
+      <main id="main-content" className="app-main" tabIndex={-1}>
+        {/* Page transitions wrapper — re-mounts on route change */}
+        <div key={loc.pathname} className="page-transition">
+          <Routes>
+            <Route path="/" element={<BriefPage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/reminders" element={<RemindersPage />} />
+            <Route path="/notes" element={<NotesPage />} />
+            <Route path="/downtime" element={<DowntimePage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </div>
       </main>
 
+      {/* Mobile bottom tab bar */}
+      <BottomTabs />
+
       {/* Chat FAB */}
-      <button className="chat-fab" onClick={() => { setChatOpen(v => !v); setNudgeBadge(0); }} aria-label="Open chat">
-        {chatOpen ? '✕' : '💬'}
-        {nudgeBadge > 0 && !chatOpen && <span className="chat-fab-badge">{nudgeBadge > 9 ? '9+' : nudgeBadge}</span>}
+      <button
+        className="chat-fab"
+        onClick={() => { setChatOpen(v => !v); setNudgeBadge(0); }}
+        aria-label={chatOpen ? 'Close chat' : 'Open chat'}
+        style={{ bottom: 'calc(var(--bottom-tab-height, 0px) + 1.25rem)' }}
+      >
+        {chatOpen
+          ? <X size={20} strokeWidth={2.5} />
+          : <MessageCircle size={20} strokeWidth={2} />
+        }
+        {nudgeBadge > 0 && !chatOpen && (
+          <span className="chat-fab-badge">{nudgeBadge > 9 ? '9+' : nudgeBadge}</span>
+        )}
       </button>
 
       {/* Chat Panel */}
@@ -129,7 +218,10 @@ function AppContent() {
         soundEnabled={nudgeConfig.soundEnabled ?? false}
         customSoundUrl={nudgeConfig.customSoundDataUrl}
       />
-    </>
+
+      {/* Network offline banner (Phase 6) */}
+      <NetworkStatus />
+    </div>
   );
 }
 
@@ -145,18 +237,18 @@ export default function App() {
   }, []);
 
   if (error) return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', flexDirection: 'column', gap: '1rem', padding: '2rem' }}>
-      <div style={{ fontSize: '3rem' }}>⚠️</div>
-      <h1 style={{ fontSize: '1.25rem', fontWeight: 600 }}>Connection Error</h1>
-      <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', maxWidth: '400px' }}>{error}</p>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', flexDirection: 'column', gap: '1.25rem', padding: '2rem', textAlign: 'center' }}>
+      <Zap size={48} color="var(--color-red)" />
+      <h1 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Connection Error</h1>
+      <p style={{ color: 'var(--color-text-secondary)', maxWidth: '360px', fontSize: '0.9rem', lineHeight: 1.6 }}>{error}</p>
       <button className="btn-secondary" onClick={() => window.location.reload()}>Retry</button>
     </div>
   );
 
   if (!auth) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', flexDirection: 'column', gap: '1rem' }}>
-      <div style={{ fontSize: '2rem' }}>⏳</div>
-      <p style={{ color: 'var(--color-text-secondary)' }}>Connecting to Personal Secretary…</p>
+      <Zap size={40} color="var(--color-accent)" strokeWidth={2} style={{ animation: 'pulse 1.5s infinite' }} />
+      <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem' }}>Connecting to Flow-State…</p>
     </div>
   );
 

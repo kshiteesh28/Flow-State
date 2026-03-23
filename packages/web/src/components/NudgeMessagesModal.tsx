@@ -5,7 +5,7 @@ export default function NudgeMessagesModal() {
   const [nudge, setNudge] = useState<any>(null);
 
   useEventStream((type, payload) => {
-    if (type === 'secretary.nudge' || type === 'break.suggested') {
+    if (type === 'flowstate.nudge' || type === 'secretary.nudge' || type === 'break.suggested') {
       setNudge(payload);
     }
   });

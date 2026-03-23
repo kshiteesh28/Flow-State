@@ -29,6 +29,9 @@ export class TaskService {
   }
 
   create(data: TaskCreate): Task {
+    const today11PM = new Date();
+    today11PM.setHours(23, 0, 0, 0);
+
     const defaultData = {
       priority: 2 as const,
       status: "todo" as const,
@@ -39,8 +42,13 @@ export class TaskService {
       is_splittable: false,
       time_preference: "either" as const,
       progress: 0,
+      due_ts: today11PM.getTime(),
       ...data
     };
+    if (data.due_ts && data.due_ts < Date.now() - 60000) {
+      throw new Error('Task deadline cannot be in the past');
+    }
+
     return this.tasksRepo.create(defaultData);
   }
 

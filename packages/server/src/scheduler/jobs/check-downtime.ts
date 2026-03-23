@@ -30,7 +30,7 @@ export class CheckDowntimeJob {
       const suggestion = this.downtimeService.suggestForTimeSlot(gapMinutes);
       if (suggestion) {
         this.lastSuggestedTime = Date.now();
-        eventBus.emit('secretary.nudge', {
+        eventBus.emit('flowstate.nudge', {
           nudgeId: `downtime-${Date.now()}`,
           category: 'checkin',
           message: `Looks like you have ${gapMinutes} minutes of free time. Want to tackle: "${suggestion.title}"?`,

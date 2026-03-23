@@ -38,7 +38,7 @@ export const testNudgeRouter = new Elysia({ prefix: '/api' })
     const { category = 'wellness', message } = body as { category?: string; message?: string };
     const nudgeMessage = message || DEFAULT_MESSAGES[category] || DEFAULT_MESSAGES.wellness;
     const nudgeId = `test-${Date.now()}`;
-    eventBus.emit('secretary.nudge', {
+    eventBus.emit('flowstate.nudge', {
       nudgeId,
       category,
       message: nudgeMessage,

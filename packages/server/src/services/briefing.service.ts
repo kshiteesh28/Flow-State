@@ -62,7 +62,10 @@ export class BriefingService {
     // Return all tasks that are either due today or part of the schedule
     const scheduledTaskIds = schedule.blocks.filter(b => b.type === 'task' && b.task_id).map(b => b.task_id);
     const relevantTasks = allTodoTasks.filter(t => 
-      t.status === 'in_progress' || tasksDueToday.some(td => td.id === t.id) || scheduledTaskIds.includes(t.id)
+      t.status === 'in_progress' || 
+      tasksDueToday.some(td => td.id === t.id) || 
+      scheduledTaskIds.includes(t.id) ||
+      mergedOverdue.some(o => o.id === t.id)
     );
 
     // Also include done tasks that were scheduled today so they don't disappear from the UI

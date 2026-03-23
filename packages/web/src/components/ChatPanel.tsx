@@ -18,11 +18,11 @@ const COMMANDS = [
 ];
 
 const TASK_CATEGORIES = [
-  { label: '🎯 Priority', options: [{ label: 'High', v: 'priority:1' }, { label: 'Medium', v: 'priority:2' }, { label: 'Low', v: 'priority:3' }] },
-  { label: '⚡ Energy', options: [{ label: 'High', v: 'energy:high' }, { label: 'Medium', v: 'energy:medium' }, { label: 'Low', v: 'energy:low' }] },
+  { label: '🎯 Priority', options: [{ label: 'High Intensity', v: 'priority:1' }, { label: 'Standard', v: 'priority:2' }, { label: 'Low Priority', v: 'priority:3' }] },
+  { label: '⚡ Energy', options: [{ label: 'High Velocity', v: 'energy:high' }, { label: 'Sustained', v: 'energy:medium' }, { label: 'Low Energy', v: 'energy:low' }] },
   { label: '⚙️ Type', options: [{ label: 'Deep Work', v: 'type:deep_work' }, { label: 'Admin', v: 'type:admin' }, { label: 'Comm', v: 'type:communication' }, { label: 'Creative', v: 'type:creative' }] },
-  { label: '🌅 Time', options: [{ label: 'Morning', v: 'time:morning' }, { label: 'Evening', v: 'time:evening' }, { label: 'Today', v: 'today' }] },
-  { label: '⏳ Est', options: [{ label: '15m', v: 'estimate:15' }, { label: '30m', v: 'estimate:30' }, { label: '1h', v: 'estimate:60' }, { label: '2h', v: 'estimate:120' }] },
+  { label: '🌅 Time', options: [{ label: 'Morning', v: 'time:morning' }, { label: 'Afternoon', v: 'time:afternoon' }, { label: 'End of Day', v: 'time:evening' }] },
+  { label: '⏳ Est', options: [{ label: '15m', v: 'estimate:15' }, { label: '30m', v: 'estimate:30' }, { label: '1h', v: 'estimate:60' }, { label: '2h', v: 'estimate:120' }, { label: '4h', v: 'estimate:240' }] },
   { label: '📌 Pinned', options: [{ label: '9 AM', v: 'at:09:00' }, { label: '12 PM', v: 'at:12:00' }, { label: '3 PM', v: 'at:15:00' }, { label: '6 PM', v: 'at:18:00' }] },
 ];
 

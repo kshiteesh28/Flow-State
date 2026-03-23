@@ -1,15 +1,33 @@
 import { useState, useEffect } from 'react';
+import { 
+  Palette, Bell, Bot, Calendar, Mic, MessageSquare, 
+  FlaskConical, Database, Monitor, Save, Download, 
+  Upload, CheckCircle2, Shield, Clock, Zap, 
+  Moon, Sun, Command, Trash2, RefreshCw
+} from 'lucide-react';
+
 import { api } from '../services/api';
 import { useTheme } from '../services/theme';
-
+import { BentoCard } from '../components/BentoCard';
+import { hapticFeedback } from '../services/capacitor';
 interface Config {
   theme?: string;
-  notifications?: { triggers?: { dailyBrief?: boolean; preMeeting?: boolean; breakReminder?: boolean; reminderDue?: boolean }; dailyBriefTime?: string; preMeetingMinutes?: number; };
+  notifications?: { 
+    triggers?: { dailyBrief?: boolean; preMeeting?: boolean; breakReminder?: boolean; reminderDue?: boolean }; 
+    dailyBriefTime?: string; 
+    preMeetingMinutes?: number; 
+  };
   proactive?: { 
     enabled?: boolean; wellnessEnabled?: boolean; breakEnabled?: boolean; checkinEnabled?: boolean; 
     motivationEnabled?: boolean; summaryEnabled?: boolean; workHoursStart?: string; workHoursEnd?: string; 
     morningKickoffTime?: string; wellnessIntervalMin?: number; breakReminderCooldownMin?: number;
     taskCheckinCooldownMin?: number; motivationIntervalMin?: number;
+    scheduleDayStart?: string;
+    scheduleDayEnd?: string;
+    scheduleLunchStartTime?: string;
+    scheduleDinnerStartTime?: string;
+    scheduleBufferBeforeMeetingMin?: number;
+    scheduleBufferAfterMeetingMin?: number;
   };
   tracking?: { enabled?: boolean; focusBlockMaxMinutes?: number; };
   nudgeAppearance?: { position?: string; soundEnabled?: boolean; };
@@ -37,7 +55,7 @@ export const SettingsPage = () => {
     try {
       const data = await api.get<Config>('/api/config');
       setConfig(data ?? {});
-      if ((data as any)?.theme) setTheme((data as any).theme);
+      if (data?.theme) setTheme(data.theme);
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   };
@@ -65,8 +83,13 @@ export const SettingsPage = () => {
     try {
       await api.patch('/api/config', config);
       setSaved(true);
+      hapticFeedback('medium');
       setTimeout(() => setSaved(false), 3000);
-    } catch (e) { alert('Failed to save settings'); }
+      window.dispatchEvent(new CustomEvent('flowstate.success', { detail: { message: 'Settings saved successfully' } }));
+    } catch (e) { 
+      alert('Failed to save settings'); 
+      hapticFeedback('heavy');
+    }
     finally { setSaving(false); }
   };
 
@@ -104,243 +127,366 @@ export const SettingsPage = () => {
     reader.readAsText(file);
   };
 
-  if (loading) return <div style={{ padding: '2rem', color: 'var(--color-text-secondary)' }}>Loading settings…</div>;
-
-  const cardStyle: React.CSSProperties = { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', marginBottom: '1.25rem' };
-  const sectionTitle = (emoji: string, title: string) => (
-    <h2 style={{ fontSize: '1.05rem', fontWeight: 600, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-      <span>{emoji}</span>{title}
-    </h2>
+  if (loading) return (
+    <div className="bento-grid fade-in">
+      <BentoCard colSpan={2} loading />
+      <BentoCard colSpan={2} loading />
+      <BentoCard loading />
+      <BentoCard loading />
+    </div>
   );
-  const toggle = (checked: boolean, onChange: (v: boolean) => void, label: string) => (
-    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.6rem 0', cursor: 'pointer' }}>
-      <span style={{ fontSize: '0.9rem', fontWeight: 500 }}>{label}</span>
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} style={{ width: '1.1rem', height: '1.1rem', accentColor: 'var(--color-accent)', cursor: 'pointer' }} />
+
+  /* ─── UI Helper Components ─────────────────────────────── */
+
+  const SectionHeader = ({ icon: Icon, label, color = 'var(--color-accent)' }: { icon: any; label: string; color?: string }) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1.25rem' }}>
+      <div style={{ width: 32, height: 32, borderRadius: 'var(--radius-sm)', background: `color-mix(in srgb, ${color} 12%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>
+        <Icon size={18} />
+      </div>
+      <span style={{ fontSize: '0.85rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--color-text-primary)' }}>
+        {label}
+      </span>
+    </div>
+  );
+
+  const ToggleRow = ({ label, sublabel, checked, onChange }: { label: string; sublabel?: string; checked: boolean; onChange: (v: boolean) => void }) => (
+    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0', cursor: 'pointer' }}>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--color-text-primary)' }}>{label}</div>
+        {sublabel && <div style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>{sublabel}</div>}
+      </div>
+      <div className="toggle-switch">
+        <input type="checkbox" checked={!!checked} onChange={e => { onChange(e.target.checked); hapticFeedback('light'); }} />
+        <span className="toggle-slider"></span>
+      </div>
     </label>
   );
 
+  const InputGroup = ({ label, children }: { label: string; children: React.ReactNode }) => (
+    <div className="form-group" style={{ marginBottom: '1rem' }}>
+      <label style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-tertiary)', marginBottom: '0.4rem', display: 'block' }}>{label}</label>
+      {children}
+    </div>
+  );
+
   return (
-    <div className="fade-in" style={{ margin: '0 auto' }}>
-      <div className="flex items-center justify-between mb-8">
+    <div className="fade-in">
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h1 className="text-4xl font-bold tracking-tight">Settings</h1>
-          <p className="text-sec mt-1 text-sm">Manage your Personal Secretary preferences</p>
+          <h1 style={{ fontSize: 'clamp(1.8rem, 5vw, 2.5rem)', fontWeight: 900, letterSpacing: '-0.04em', lineHeight: 1 }}>Settings</h1>
+          <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.95rem', marginTop: '0.4rem' }}>Configure your premium assistant experience</p>
         </div>
-        <button className="btn-primary" onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving…' : saved ? '✓ Saved' : 'Save All'}
+        <button 
+          className="btn-primary" 
+          onClick={handleSave} 
+          disabled={saving}
+          style={{ padding: '0.75rem 1.5rem', borderRadius: 'var(--radius-xl)', minWidth: '140px', boxShadow: 'var(--shadow-lg)' }}
+        >
+          {saving ? <><RefreshCw size={16} className="animate-spin" style={{ marginRight: '8px' }} /> Saving...</> : saved ? <><CheckCircle2 size={16} style={{ marginRight: '8px' }} /> Saved</> : <><Save size={16} style={{ marginRight: '8px' }} /> Save Changes</>}
         </button>
       </div>
 
-      {/* Theme */}
-      <div style={cardStyle}>
-        {sectionTitle('🎨', 'Appearance')}
-        <div style={{ display: 'flex', gap: '1rem' }}>
-          {(['apple', 'ocean'] as const).map(t => (
-            <label key={t} style={{ flex: 1, cursor: 'pointer' }}>
-              <div style={{ border: `2px solid ${(config as any)?.theme === t || (!config.theme && t === 'apple') ? 'var(--color-accent)' : 'var(--color-border)'}`, borderRadius: 'var(--radius-md)', padding: '1rem', textAlign: 'center', transition: 'all 0.2s' }}>
-                <div style={{ width: '100%', height: '60px', borderRadius: '8px', marginBottom: '0.5rem', background: t === 'apple' ? 'linear-gradient(135deg, #f5f5f7 0%, #e8e8ed 100%)' : 'linear-gradient(135deg, #0a0f1e 0%, #111827 100%)', border: '1px solid rgba(0,0,0,0.1)' }} />
-                <span style={{ fontWeight: 600, fontSize: '0.875rem' }}>{t === 'apple' ? '☀️ Apple Light' : '🌊 Ocean Dark'}</span>
+      <div className="bento-grid">
+        
+        {/* 1. Appearance ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.5rem">
+          <SectionHeader icon={Palette} label="Appearance" color="var(--color-purple)" />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            {(['apple', 'ocean'] as const).map(t => {
+              const active = (config.theme === t) || (!config.theme && t === 'apple');
+              return (
+                <label key={t} style={{ cursor: 'pointer', position: 'relative' }}>
+                  <input 
+                    type="radio" 
+                    name="theme" 
+                    value={t} 
+                    checked={active}
+                    onChange={() => { patch(['theme'], t); setTheme(t); hapticFeedback('light'); }} 
+                    style={{ position: 'absolute', opacity: 0 }} 
+                  />
+                  <div style={{ 
+                    border: `2px solid ${active ? 'var(--color-accent)' : 'var(--glass-border)'}`, 
+                    background: active ? 'color-mix(in srgb, var(--color-accent) 4%, var(--color-bg))' : 'var(--color-surface)',
+                    borderRadius: 'var(--radius-lg)', 
+                    padding: '1rem', 
+                    textAlign: 'center', 
+                    transition: 'var(--transition)',
+                    boxShadow: active ? 'var(--shadow-md)' : 'none'
+                  }}>
+                    <div style={{ 
+                      width: '100%', 
+                      height: '48px', 
+                      borderRadius: '8px', 
+                      marginBottom: '0.75rem', 
+                      background: t === 'apple' ? 'linear-gradient(135deg, #f5f5f7 0%, #d1d1d6 100%)' : 'linear-gradient(135deg, #010101 0%, #1a1a1a 100%)',
+                      border: '1px solid var(--color-border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}>
+                      {t === 'apple' ? <Sun size={20} color="#1d1d1f" /> : <Moon size={20} color="#f5f5f7" />}
+                    </div>
+                    <span style={{ fontWeight: 700, fontSize: '0.85rem', color: active ? 'var(--color-accent)' : 'var(--color-text-primary)' }}>
+                      {t === 'apple' ? 'Light Breeze' : 'Ocean Depth'}
+                    </span>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </BentoCard>
+
+        {/* 2. Notifications ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.5rem">
+          <SectionHeader icon={Bell} label="Smart Notifications" color="var(--color-orange)" />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem 2rem' }}>
+            <ToggleRow label="Daily Briefing" sublabel="Morning overview of your day" checked={!!config.notifications?.triggers?.dailyBrief} onChange={v => patch(['notifications', 'triggers', 'dailyBrief'], v)} />
+            <ToggleRow label="Pre-Meeting Alerts" sublabel="Notification before events" checked={!!config.notifications?.triggers?.preMeeting} onChange={v => patch(['notifications', 'triggers', 'preMeeting'], v)} />
+            <ToggleRow label="Break Reminders" sublabel="Automatic flow breaks" checked={!!config.notifications?.triggers?.breakReminder} onChange={v => patch(['notifications', 'triggers', 'breakReminder'], v)} />
+            <ToggleRow label="Reminders History" sublabel="Due task notifications" checked={!!config.notifications?.triggers?.reminderDue} onChange={v => patch(['notifications', 'triggers', 'reminderDue'], v)} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem', marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--glass-border)' }}>
+            <InputGroup label="Briefing Time">
+              <div style={{ position: 'relative' }}>
+                <Clock size={14} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)' }} />
+                <input type="time" value={config.notifications?.dailyBriefTime ?? '08:00'} onChange={e => patch(['notifications', 'dailyBriefTime'], e.target.value)} style={{ paddingLeft: '2.25rem' }} />
               </div>
-              <input type="radio" name="theme" value={t} checked={(config as any)?.theme === t || (!config?.theme && t === 'apple')}
-                onChange={() => { patch(['theme'], t); setTheme(t); }} style={{ display: 'none' }} />
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {/* Notifications */}
-      <div style={cardStyle}>
-        {sectionTitle('🔔', 'Notifications')}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 2rem' }}>
-          {toggle(!!config.notifications?.triggers?.dailyBrief, v => patch(['notifications', 'triggers', 'dailyBrief'], v), 'Daily Briefing')}
-          {toggle(!!config.notifications?.triggers?.preMeeting, v => patch(['notifications', 'triggers', 'preMeeting'], v), 'Pre-Meeting Alerts')}
-          {toggle(!!config.notifications?.triggers?.breakReminder, v => patch(['notifications', 'triggers', 'breakReminder'], v), 'Break Reminders')}
-          {toggle(!!config.notifications?.triggers?.reminderDue, v => patch(['notifications', 'triggers', 'reminderDue'], v), 'Reminder Notifications')}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
-          <div>
-            <label className="mb-1" style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Daily Brief Time</label>
-            <input type="time" value={config.notifications?.dailyBriefTime ?? '08:00'} onChange={e => patch(['notifications', 'dailyBriefTime'], e.target.value)} style={{ width: '100%' }} />
+            </InputGroup>
+            <InputGroup label="Pre-Meeting Buffer">
+              <div style={{ position: 'relative' }}>
+                <Clock size={14} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)' }} />
+                <input type="number" min={1} max={60} value={config.notifications?.preMeetingMinutes ?? 10} onChange={e => patch(['notifications', 'preMeetingMinutes'], +e.target.value)} style={{ paddingLeft: '2.25rem' }} />
+                <span style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', fontSize: '0.72rem', color: 'var(--color-text-tertiary)', fontWeight: 600 }}>min</span>
+              </div>
+            </InputGroup>
           </div>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Pre-Meeting Minutes</label>
-            <input type="number" min={1} max={60} value={config.notifications?.preMeetingMinutes ?? 10} onChange={e => patch(['notifications', 'preMeetingMinutes'], +e.target.value)} />
-          </div>
-        </div>
-      </div>
+        </BentoCard>
 
-      {/* Proactive */}
-      <div style={cardStyle}>
-        {sectionTitle('🤖', 'Proactive Assistant')}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', padding: '0.75rem 1rem', background: 'var(--color-bg)', borderRadius: 'var(--radius-md)' }}>
-          <span style={{ fontWeight: 600 }}>Enable Proactive Assistant</span>
-          <input type="checkbox" checked={!!config.proactive?.enabled} onChange={e => patch(['proactive', 'enabled'], e.target.checked)} style={{ width: '1.2rem', height: '1.2rem', accentColor: 'var(--color-accent)', cursor: 'pointer' }} />
-        </div>
-        <div style={{ opacity: config.proactive?.enabled ? 1 : 0.4, pointerEvents: config.proactive?.enabled ? 'auto' : 'none' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem 2rem' }}>
-            <div>
-              {toggle(!!config.proactive?.wellnessEnabled, v => patch(['proactive', 'wellnessEnabled'], v), 'Wellness Nudges')}
+        {/* 3. Proactive ──── col-span-2 row-span-2 */}
+        <BentoCard colSpan={2} rowSpan={2} padding="1.5rem">
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+            <SectionHeader icon={Bot} label="Proactive AI Intelligence" color="var(--color-accent)" />
+            <div className="toggle-switch">
+              <input type="checkbox" checked={!!config.proactive?.enabled} onChange={e => { patch(['proactive', 'enabled'], e.target.checked); hapticFeedback('medium'); }} />
+              <span className="toggle-slider"></span>
+            </div>
+          </div>
+          
+          <div style={{ opacity: config.proactive?.enabled ? 1 : 0.4, transition: 'var(--transition)', pointerEvents: config.proactive?.enabled ? 'auto' : 'none' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <ToggleRow label="Wellness Nudges" sublabel="Mental health & posture check-ins" checked={!!config.proactive?.wellnessEnabled} onChange={v => patch(['proactive', 'wellnessEnabled'], v)} />
               {config.proactive?.wellnessEnabled && (
-                <div style={{ paddingLeft: '2rem', marginTop: '-0.4rem', marginBottom: '0.8rem' }}>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginRight: '0.5rem' }}>Repeat every (min)</label>
-                  <input type="number" min={15} max={480} value={config.proactive?.wellnessIntervalMin ?? 90} onChange={e => patch(['proactive', 'wellnessIntervalMin'], +e.target.value)} style={{ width: '70px', padding: '0.2rem 0.4rem' }} />
+                <div style={{ marginLeft: '1.5rem', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '1rem', background: 'var(--color-surface)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>Interval (min)</span>
+                  <input type="number" min={15} max={480} value={config.proactive?.wellnessIntervalMin ?? 90} onChange={e => patch(['proactive', 'wellnessIntervalMin'], +e.target.value)} style={{ width: '80px', height: '32px', textAlign: 'center' }} />
                 </div>
               )}
+              
+              <ToggleRow label="Smart Break Logic" sublabel="AI suggests breaks based on activity" checked={!!config.proactive?.breakEnabled} onChange={v => patch(['proactive', 'breakEnabled'], v)} />
+              <ToggleRow label="Focus Check-ins" sublabel="Subtle nudges to keep you on track" checked={!!config.proactive?.checkinEnabled} onChange={v => patch(['proactive', 'checkinEnabled'], v)} />
+              <ToggleRow label="Motivation Boosts" sublabel="Custom quotes and energy pushes" checked={!!config.proactive?.motivationEnabled} onChange={v => patch(['proactive', 'motivationEnabled'], v)} />
+              <ToggleRow label="End-of-day Summaries" sublabel="Complete overview of accomplishments" checked={!!config.proactive?.summaryEnabled} onChange={v => patch(['proactive', 'summaryEnabled'], v)} />
             </div>
-            <div>
-              {toggle(!!config.proactive?.breakEnabled, v => patch(['proactive', 'breakEnabled'], v), 'Break Reminders')}
-              {config.proactive?.breakEnabled && (
-                <div style={{ paddingLeft: '2rem', marginTop: '-0.4rem', marginBottom: '0.8rem' }}>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginRight: '0.5rem' }}>Repeat every (min)</label>
-                  <input type="number" min={15} max={480} value={config.proactive?.breakReminderCooldownMin ?? 60} onChange={e => patch(['proactive', 'breakReminderCooldownMin'], +e.target.value)} style={{ width: '70px', padding: '0.2rem 0.4rem' }} />
-                </div>
-              )}
-            </div>
-            <div>
-              {toggle(!!config.proactive?.checkinEnabled, v => patch(['proactive', 'checkinEnabled'], v), 'Task Check-ins')}
-              {config.proactive?.checkinEnabled && (
-                <div style={{ paddingLeft: '2rem', marginTop: '-0.4rem', marginBottom: '0.8rem' }}>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginRight: '0.5rem' }}>Repeat every (min)</label>
-                  <input type="number" min={15} max={480} value={config.proactive?.taskCheckinCooldownMin ?? 180} onChange={e => patch(['proactive', 'taskCheckinCooldownMin'], +e.target.value)} style={{ width: '70px', padding: '0.2rem 0.4rem' }} />
-                </div>
-              )}
-            </div>
-            <div>
-              {toggle(!!config.proactive?.motivationEnabled, v => patch(['proactive', 'motivationEnabled'], v), 'Motivation Messages')}
-              {config.proactive?.motivationEnabled && (
-                <div style={{ paddingLeft: '2rem', marginTop: '-0.4rem', marginBottom: '0.8rem' }}>
-                  <label style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginRight: '0.5rem' }}>Repeat every (min)</label>
-                  <input type="number" min={15} max={480} value={config.proactive?.motivationIntervalMin ?? 120} onChange={e => patch(['proactive', 'motivationIntervalMin'], +e.target.value)} style={{ width: '70px', padding: '0.2rem 0.4rem' }} />
-                </div>
-              )}
-            </div>
-            {toggle(!!config.proactive?.summaryEnabled, v => patch(['proactive', 'summaryEnabled'], v), 'Daily Summaries')}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
-            {[['workHoursStart', 'Work Start'], ['workHoursEnd', 'Work End'], ['morningKickoffTime', 'Morning Kickoff']].map(([field, label]) => (
-              <div key={field}>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>{label}</label>
-                <input type="time" value={(config.proactive as any)?.[field] ?? ''} onChange={e => patch(['proactive', field], e.target.value)} />
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1.5rem', paddingTop: '1.5rem', borderTop: '1px solid var(--glass-border)' }}>
+              <InputGroup label="Work Flow Starts">
+                <input type="time" value={config.proactive?.workHoursStart ?? '09:00'} onChange={e => {
+                  patch(['proactive', 'workHoursStart'], e.target.value);
+                  patch(['proactive', 'scheduleDayStart'], e.target.value);
+                }} />
+              </InputGroup>
+              <InputGroup label="Work Flow Ends">
+                <input type="time" value={config.proactive?.workHoursEnd ?? '18:00'} onChange={e => {
+                  patch(['proactive', 'workHoursEnd'], e.target.value);
+                  patch(['proactive', 'scheduleDayEnd'], e.target.value);
+                }} />
+              </InputGroup>
+              <div style={{ gridColumn: 'span 2' }}>
+                <InputGroup label="Morning Kickoff Session">
+                  <input type="time" value={config.proactive?.morningKickoffTime ?? '08:30'} onChange={e => patch(['proactive', 'morningKickoffTime'], e.target.value)} />
+                </InputGroup>
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Schedule */}
-      <div style={cardStyle}>
-        {sectionTitle('📅', 'Schedule Preferences')}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
-          {[['scheduleDayStart', 'Day Start'], ['scheduleDayEnd', 'Day End'], ['scheduleLunchStartTime', 'Lunch'], ['scheduleDinnerStartTime', 'Dinner'], ['scheduleBufferBeforeMeetingMin', 'Buffer Before (min)', 'number'], ['scheduleBufferAfterMeetingMin', 'Buffer After (min)', 'number']].map(([field, label, type]) => (
-            <div key={field as string}>
-              <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>{label as string}</label>
-              <input type={type as string ?? 'time'} value={(config as any)?.[field as string] ?? ''} onChange={e => patch([field as string], type === 'number' ? +e.target.value : e.target.value)} />
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Voice */}
-      <div style={cardStyle}>
-        {sectionTitle('🎙️', 'Voice Settings')}
-        <div style={{ display: 'flex', gap: '1.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-          {toggle(!!config.voice?.enabled, v => patch(['voice', 'enabled'], v), 'Enable Voice')}
-          {toggle(!!config.voice?.alwaysOn, v => patch(['voice', 'alwaysOn'], v), 'Always On')}
-          {toggle(!!config.voice?.ttsEnabled, v => patch(['voice', 'ttsEnabled'], v), 'Text-to-Speech')}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '0.75rem', alignItems: 'end', marginBottom: '1rem' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Wake Word</label>
-            <input type="text" value={config.voice?.wakeWord ?? 'Secretary'} onChange={e => patch(['voice', 'wakeWord'], e.target.value)} placeholder="e.g. Secretary" />
           </div>
-          <button className="btn-secondary" onClick={loadVoiceStatus}>Check Status</button>
-        </div>
-        {voiceStatus && (
-          <div style={{ padding: '0.75rem 1rem', background: 'var(--color-bg)', borderRadius: 'var(--radius-md)', fontSize: '0.85rem' }}>
-            Voice: <strong style={{ color: voiceStatus.ready ? 'var(--color-green)' : 'var(--color-red)' }}>{voiceStatus.ready ? '✓ Ready' : '✗ Not Ready'}</strong>
-            {voiceStatus.binaryPath && <span style={{ color: 'var(--color-text-tertiary)', marginLeft: '0.5rem' }}>({voiceStatus.binaryPath})</span>}
-          </div>
-        )}
-      </div>
+        </BentoCard>
 
-      {/* Nudge Appearance */}
-      <div style={cardStyle}>
-        {sectionTitle('💬', 'Nudge Appearance')}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '1rem', alignItems: 'center' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Toast Position</label>
+        {/* 4. Voice ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.5rem">
+          <SectionHeader icon={Mic} label="Voice & Language" color="var(--color-blue)" />
+          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+            <div style={{ flex: 1, minWidth: '200px' }}><ToggleRow label="Voice Engine" sublabel="Enable speech recognition" checked={!!config.voice?.enabled} onChange={v => patch(['voice', 'enabled'], v)} /></div>
+            <div style={{ flex: 1, minWidth: '200px' }}><ToggleRow label="Always Listening" sublabel="Wake word activation" checked={!!config.voice?.alwaysOn} onChange={v => patch(['voice', 'alwaysOn'], v)} /></div>
+            <div style={{ flex: 1, minWidth: '200px' }}><ToggleRow label="Speech Synthesis (TTS)" sublabel="Assistant can speak to you" checked={!!config.voice?.ttsEnabled} onChange={v => patch(['voice', 'ttsEnabled'], v)} /></div>
+          </div>
+          
+          <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end' }}>
+            <div style={{ flex: 1 }}>
+              <InputGroup label="AI Designation (Wake Word)">
+                <div style={{ position: 'relative' }}>
+                  <Command size={14} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-tertiary)' }} />
+                  <input type="text" value={config.voice?.wakeWord ?? 'Secretary'} onChange={e => patch(['voice', 'wakeWord'], e.target.value)} placeholder="e.g. Secretary" style={{ paddingLeft: '2.25rem' }} />
+                </div>
+              </InputGroup>
+            </div>
+            <div style={{ marginBottom: '1rem' }}>
+              <button className="btn-secondary" onClick={() => { loadVoiceStatus(); hapticFeedback('light'); }} style={{ height: '42px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <RefreshCw size={14} /> Status
+              </button>
+            </div>
+          </div>
+
+          {voiceStatus && (
+            <div style={{ 
+              padding: '1rem', 
+              background: 'var(--color-bg)', 
+              borderRadius: 'var(--radius-lg)', 
+              border: `1px solid ${voiceStatus.ready ? 'var(--color-green)' : 'var(--color-red)'}`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              animation: 'slideInUp 0.3s ease-out'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ width: 10, height: 10, borderRadius: '50%', background: voiceStatus.ready ? 'var(--color-green)' : 'var(--color-red)', boxShadow: `0 0 10px ${voiceStatus.ready ? 'var(--color-green)' : 'var(--color-red)'}` }} />
+                <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>{voiceStatus.ready ? 'ENGINE RESPONSIVE' : 'ENGINE DISCONNECTED'}</span>
+              </div>
+              {voiceStatus.binaryPath && <span style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', fontStyle: 'italic' }}>{voiceStatus.binaryPath}</span>}
+            </div>
+          )}
+        </BentoCard>
+
+        {/* 5. Scheduling ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.5rem">
+          <SectionHeader icon={Calendar} label="Intelligent Scheduling" color="var(--color-green)" />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '1rem' }}>
+            <InputGroup label="Daily Start"><input type="time" value={config.proactive?.scheduleDayStart ?? '08:00'} onChange={e => patch(['proactive', 'scheduleDayStart'], e.target.value)} /></InputGroup>
+            <InputGroup label="Daily End"><input type="time" value={config.proactive?.scheduleDayEnd ?? '20:00'} onChange={e => patch(['proactive', 'scheduleDayEnd'], e.target.value)} /></InputGroup>
+            <InputGroup label="Lunch Time"><input type="time" value={config.proactive?.scheduleLunchStartTime ?? '12:30'} onChange={e => patch(['proactive', 'scheduleLunchStartTime'], e.target.value)} /></InputGroup>
+            <InputGroup label="Dinner Time"><input type="time" value={config.proactive?.scheduleDinnerStartTime ?? '19:30'} onChange={e => patch(['proactive', 'scheduleDinnerStartTime'], e.target.value)} /></InputGroup>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--glass-border)' }}>
+            <InputGroup label="Pre-Event Buffer (min)">
+              <input type="number" min={0} max={60} value={config.proactive?.scheduleBufferBeforeMeetingMin ?? 5} onChange={e => patch(['proactive', 'scheduleBufferBeforeMeetingMin'], +e.target.value)} />
+            </InputGroup>
+            <InputGroup label="Post-Event Buffer (min)">
+              <input type="number" min={0} max={60} value={config.proactive?.scheduleBufferAfterMeetingMin ?? 5} onChange={e => patch(['proactive', 'scheduleBufferAfterMeetingMin'], +e.target.value)} />
+            </InputGroup>
+          </div>
+        </BentoCard>
+
+        {/* 6. Tracking ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.5rem">
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+            <SectionHeader icon={Monitor} label="Activity & Focus" color="var(--color-purple)" />
+            <div className="toggle-switch">
+              <input type="checkbox" checked={!!config.tracking?.enabled} onChange={e => patch(['tracking', 'enabled'], e.target.checked)} />
+              <span className="toggle-slider"></span>
+            </div>
+          </div>
+          <div style={{ opacity: config.tracking?.enabled ? 1 : 0.4, transition: 'var(--transition)', pointerEvents: config.tracking?.enabled ? 'auto' : 'none' }}>
+            <InputGroup label="Maximum Continuous Focus (minutes)">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <input type="range" min={15} max={180} step={5} value={config.tracking?.focusBlockMaxMinutes ?? 90} onChange={e => patch(['tracking', 'focusBlockMaxMinutes'], +e.target.value)} style={{ flex: 1, accentColor: 'var(--color-accent)' }} />
+                <span style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--color-accent)', minWidth: '40px' }}>{config.tracking?.focusBlockMaxMinutes ?? 90}m</span>
+              </div>
+              <p style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)', marginTop: '0.5rem' }}>Triggers a break suggestion after this duration of continuous focus activity detected.</p>
+            </InputGroup>
+          </div>
+        </BentoCard>
+
+        {/* 7. Nudge Look ──── col-span-1 */}
+        <BentoCard colSpan={1} padding="1.5rem">
+          <SectionHeader icon={MessageSquare} label="UI Mechanics" />
+          <InputGroup label="Toast Position">
             <select value={config.nudgeAppearance?.position ?? 'bottom-right'} onChange={e => patch(['nudgeAppearance', 'position'], e.target.value)}>
               <option value="bottom-right">Bottom Right</option>
               <option value="bottom-left">Bottom Left</option>
               <option value="top-right">Top Right</option>
               <option value="top-left">Top Left</option>
             </select>
+          </InputGroup>
+          <ToggleRow label="Audible Feedback" sublabel="Play sounds for nudges" checked={!!config.nudgeAppearance?.soundEnabled} onChange={v => patch(['nudgeAppearance', 'soundEnabled'], v)} />
+        </BentoCard>
+
+        {/* 8. Debug/Test ──── col-span-1 */}
+        <BentoCard colSpan={1} padding="1.5rem" style={{ display: 'flex', flexDirection: 'column' }}>
+          <SectionHeader icon={FlaskConical} label="Live Diagnostic" color="var(--color-red)" />
+          <div style={{ flex: 1 }}>
+            <InputGroup label="Signal Pulse">
+              <select value={nudgeTest.category} onChange={e => setNudgeTest(p => ({ ...p, category: e.target.value }))} style={{ marginBottom: '0.75rem' }}>
+                <option value="wellness">🌿 Wellness</option>
+                <option value="break">☕ Break</option>
+                <option value="checkin">✅ Check-in</option>
+                <option value="motivation">⚡ Motivation</option>
+                <option value="summary">📊 Summary</option>
+              </select>
+              <button 
+                className="btn-secondary w-full" 
+                onClick={handleTestNudge} 
+                disabled={nudgeSending}
+                style={{ height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--color-red)', borderColor: 'color-mix(in srgb, var(--color-red) 30%, var(--glass-border))' }}
+              >
+                {nudgeSending ? <RefreshCw size={14} className="animate-spin" /> : <Zap size={14} />} 
+                {nudgeSending ? 'Firing...' : 'Trigger Simulation'}
+              </button>
+            </InputGroup>
           </div>
-          {toggle(!!config.nudgeAppearance?.soundEnabled, v => patch(['nudgeAppearance', 'soundEnabled'], v), 'Sound Effects')}
-        </div>
+        </BentoCard>
+
+        {/* 9. Data Vault ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.5rem">
+          <SectionHeader icon={Database} label="System Data & Privacy" />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', alignItems: 'flex-start' }}>
+            <div>
+              <p style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', marginBottom: '1.25rem', lineHeight: 1.5 }}>
+                Securely backup your configuration, tasks, and notes to a local JSON file. 
+              </p>
+              <button className="btn-secondary w-full" onClick={() => { handleExport(); hapticFeedback('medium'); }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                <Download size={16} /> Export Vault
+              </button>
+            </div>
+            
+            <div style={{ borderLeft: '1px solid var(--glass-border)', paddingLeft: '2rem' }}>
+              <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+                {(['merge', 'replace'] as const).map(m => (
+                  <label key={m} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}>
+                    <input type="radio" name="importMode" checked={importMode === m} onChange={() => setImportMode(m)} style={{ accentColor: 'var(--color-accent)' }} />
+                    {m.toUpperCase()}
+                  </label>
+                ))}
+              </div>
+              <label className="btn-secondary w-full" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer', height: '42px' }}>
+                <Upload size={16} /> Restoration
+                <input type="file" accept=".json" onChange={handleImport} style={{ display: 'none' }} />
+              </label>
+            </div>
+          </div>
+        </BentoCard>
+
+        {/* 10. Admin/Danger Zone ──── col-span-2 */}
+        <BentoCard colSpan={2} padding="1.25rem" style={{ border: '1px solid color-mix(in srgb, var(--color-red) 20%, var(--glass-border))' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <Shield size={18} color="var(--color-red)" />
+              <div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-red)' }}>Security & Auth</div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}>Token: {config.server?.authToken?.slice(0, 8)}...</div>
+              </div>
+            </div>
+            <button 
+              className="btn-secondary" 
+              onClick={() => { if(confirm('Factory reset app?')) alert('Feature pending'); }}
+              style={{ color: 'var(--color-red)', borderColor: 'transparent', fontSize: '0.75rem', fontWeight: 700 }}
+            >
+              <Trash2 size={14} style={{ marginRight: '6px' }} /> Wipe Identity
+            </button>
+          </div>
+        </BentoCard>
+
       </div>
 
-      {/* Test Nudge */}
-      <div style={cardStyle}>
-        {sectionTitle('🧪', 'Test Nudge')}
-        <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '1rem' }}>Fire a test nudge to verify your notification setup is working.</p>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.75rem', alignItems: 'end' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Category</label>
-            <select value={nudgeTest.category} onChange={e => setNudgeTest(p => ({ ...p, category: e.target.value }))}>
-              <option value="wellness">🌿 Wellness</option>
-              <option value="break">☕ Break</option>
-              <option value="checkin">✅ Check-in</option>
-              <option value="motivation">⚡ Motivation</option>
-              <option value="summary">📊 Summary</option>
-            </select>
-          </div>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Custom Message (optional)</label>
-            <input type="text" value={nudgeTest.message} onChange={e => setNudgeTest(p => ({ ...p, message: e.target.value }))} placeholder="Leave blank to use default" />
-          </div>
-          <button className="btn-secondary" onClick={handleTestNudge} disabled={nudgeSending}>
-            {nudgeSending ? 'Sending…' : '▶ Fire Nudge'}
-          </button>
-        </div>
-      </div>
-
-      {/* Activity Tracking */}
-      <div style={cardStyle}>
-        {sectionTitle('📊', 'Activity Tracking')}
-        {toggle(!!config.tracking?.enabled, v => patch(['tracking', 'enabled'], v), 'Enable Usage Tracking (Windows)')}
-        <div style={{ marginTop: '0.75rem' }}>
-          <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--color-text-secondary)' }}>Focus Block Max (minutes, triggers break suggestion)</label>
-          <input type="number" min={15} max={480} value={config.tracking?.focusBlockMaxMinutes ?? 90} onChange={e => patch(['tracking', 'focusBlockMaxMinutes'], +e.target.value)} style={{ maxWidth: '200px' }} />
-        </div>
-      </div>
-
-      {/* Data */}
-      <div style={cardStyle}>
-        {sectionTitle('📦', 'Data Export & Import')}
-        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
-          <button className="btn-secondary" onClick={handleExport} style={{ flex: 1 }}>📥 Export All Data</button>
-        </div>
-        <div>
-          <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '0.75rem' }}>Import from a previously exported file:</p>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '0.5rem' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-              <input type="radio" name="importMode" checked={importMode === 'merge'} onChange={() => setImportMode('merge')} style={{ accentColor: 'var(--color-accent)' }} /> Merge
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-              <input type="radio" name="importMode" checked={importMode === 'replace'} onChange={() => setImportMode('replace')} style={{ accentColor: 'var(--color-accent)' }} /> Replace All
-            </label>
-          </div>
-          <input type="file" accept=".json" onChange={handleImport} />
-        </div>
-      </div>
-
-      {/* Save button fixed bottom */}
-      <div style={{ position: 'sticky', bottom: '1.5rem', paddingTop: '1rem' }}>
-        <button className="btn-primary w-full" style={{ padding: '0.85rem', fontSize: '1rem', boxShadow: '0 8px 24px rgba(0, 113, 227, 0.3)' }} onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving…' : saved ? '✓ Settings Saved!' : '💾 Save All Preferences'}
-        </button>
-      </div>
+      <div style={{ height: '40px' }} /> {/* Spacing for bottom nav */}
     </div>
   );
 };

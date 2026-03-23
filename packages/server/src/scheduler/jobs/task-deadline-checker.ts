@@ -46,7 +46,7 @@ export class TaskDeadlineCheckerJob {
             `You planned to work on "${task.title}" 5 minutes ago.`
           );
 
-          eventBus.emit('secretary.nudge', {
+          eventBus.emit('flowstate.nudge', {
             nudgeId: `deadline-${task.id}`,
             category: 'checkin',
             message: `You planned to work on "${task.title}". Did you get started?`,
